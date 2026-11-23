@@ -162,7 +162,14 @@ async function refreshMethods(force = false) {
     if (!response.ok || !data.success) return { methods: cached, refreshed_at: refreshedAt, source: 'cache' };
     const records = new Map();
     (data.methods || []).forEach(method => {
+        if (method.farm_id === null || method.farm_id === undefined ||
+            String(method.farm_id).trim() === '') {
+            throw new Error('Spray methods include a record without a farm ID.');
+        }
         const farmId = Number(method.farm_id);
+        if (!Number.isSafeInteger(farmId)) {
+            throw new Error('Spray methods include an invalid farm ID.');
+        }
         if (!records.has(farmId)) records.set(farmId, { farm_id: farmId, methods: [], refreshed_at: now() });
         records.get(farmId).methods.push(method);
     });
@@ -185,7 +192,14 @@ function productsForProjects(projects) {
 }
 
 async function fetchMethods(farmId) {
-    const record = await db.spray_method_catalog.get(Number(farmId));
+    if (farmId === null || farmId === undefined || String(farmId).trim() === '') {
+        throw new TypeError('A farm ID is required to fetch spray methods.');
+    }
+    const normalizedFarmId = Number(farmId);
+    if (!Number.isSafeInteger(normalizedFarmId)) {
+        throw new TypeError('A valid farm ID is required to fetch spray methods.');
+    }
+    const record = await db.spray_method_catalog.get(normalizedFarmId);
     return record || { methods: [], refreshed_at: null, source: 'cache' };
 }
 

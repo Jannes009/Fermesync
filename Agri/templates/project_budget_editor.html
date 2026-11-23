@@ -1,103 +1,229 @@
 {% extends 'inventory_base.html' %}
 {% block content %}
 <style>
-  .page-wrap { max-width: 1300px; margin: 24px auto; padding: 0 16px 32px; }
-  .card { background: var(--container-bg, #fff); border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.06); padding: 18px; }
-  .toolbar { display:flex; justify-content:space-between; gap:12px; align-items:center; flex-wrap:wrap; }
-  .stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin: 16px 0 20px; }
-  .stat { background: #f8fafc; border:1px solid var(--input-border,#dfe6ee); border-radius:10px; padding:12px; }
-  .field-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:16px; }
-  .field label { display:block; margin-bottom:6px; font-size:12px; color: var(--secondary-text,#475569); }
-  .field input, .field select { width:100%; padding:9px 10px; border:1px solid var(--input-border, #dfe6ee); border-radius:8px; }
-  table { width:100%; border-collapse:collapse; }
-  th, td { border:1px solid var(--input-border,#dfe6ee); padding:8px; }
-  th { background:#f8fafc; }
-  .btn { display:inline-block; border:none; border-radius:8px; padding:9px 14px; cursor:pointer; text-decoration:none; }
-  .btn-primary { background: var(--button-bg,#2d5bff); color: var(--button-text,#fff); }
-  .btn-secondary { background: #e9edf5; color: var(--primary-text,#1f2937); }
-  .btn-danger { background: #d9464f; color:#fff; }
-  .muted { color: var(--secondary-text,#475569); }
-  .status-control { display:flex; align-items:center; gap:10px; }
-  .switch { position:relative; width:46px; height:26px; flex:0 0 auto; }
-  .switch input { position:absolute; width:1px; height:1px; opacity:0; }
-  .switch-track { display:block; width:46px; height:26px; border-radius:20px; background:#94a3b8; cursor:pointer; transition:background .18s ease; }
-  .switch-track::after { content:""; display:block; width:20px; height:20px; margin:3px; border-radius:50%; background:#fff; transition:transform .18s ease; }
-  .switch input:checked + .switch-track { background:#25815a; }
-  .switch input:checked + .switch-track::after { transform:translateX(20px); }
-  .switch input:focus-visible + .switch-track { outline:3px solid #86b7fe; outline-offset:2px; }
-  .grid-wrap { overflow:auto; max-height:65vh; margin-top:14px; }
-  .product-table { min-width:850px; }
-  .product-table th { position:sticky; top:0; z-index:2; white-space:nowrap; }
-  .product-name { min-width:210px; font-weight:650; }
-  .price-input { width:110px; padding:7px; border:1px solid var(--input-border,#dfe6ee); border-radius:5px; text-align:right; }
-  .quantity-input { width:82px; padding:7px; border:1px solid var(--input-border,#dfe6ee); border-radius:5px; text-align:right; }
-  .numeric { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
-  .search { width:min(420px,100%); padding:9px 11px; border:1px solid var(--input-border,#dfe6ee); border-radius:6px; }
-  .week-range { display:flex; align-items:end; gap:12px; flex-wrap:wrap; margin:14px 0 8px; }
-  .week-range label { display:grid; gap:5px; color:var(--secondary-text,#475569); font-size:12px; font-weight:700; }
-  .week-range input { width:110px; min-height:38px; padding:7px 9px; border:1px solid var(--input-border,#dfe6ee); border-radius:5px; }
-  .week-range-note { align-self:center; }
-  .is-hidden { display:none; }
-  .empty-state { padding:22px; text-align:center; color:var(--secondary-text,#475569); }
+  .budget-page { max-width: 1180px; margin: 24px auto; padding: 0 16px 36px; color: var(--primary-text, #1f2937); }
+  .budget-panel { background: var(--container-bg, #fff); border: 1px solid var(--input-border, #dfe6ee); border-radius: 12px; padding: 20px; }
+  .page-heading, .editor-toolbar, .week-heading, .week-tools, .week-add-form { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .page-heading { align-items: flex-start; }
+  .page-heading h1 { margin: 0 0 4px; font-size: 23px; line-height: 1.25; }
+  .muted, .field-label { color: var(--secondary-text, #64748b); }
+  .editor-toolbar { position: sticky; top: 0; z-index: 4; flex-wrap: wrap; margin: 18px -20px 16px; padding: 10px 20px; background: var(--container-bg, #fff); border-top: 1px solid var(--input-border, #dfe6ee); border-bottom: 1px solid var(--input-border, #dfe6ee); }
+  .toolbar-actions, .status-control { display: flex; align-items: center; gap: 10px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; border: 1px solid transparent; border-radius: 7px; padding: 8px 13px; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn-primary { background: var(--button-bg, #2d5bff); color: var(--button-text, #fff); }
+  .btn-secondary { background: #f1f4f8; border-color: #e0e5ec; color: var(--primary-text, #1f2937); }
+  .btn-danger { background: #fff; border-color: #e8caca; color: #a33b3b; }
+  .btn-small { min-height: 32px; padding: 5px 9px; font-size: 13px; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .switch { position: relative; width: 42px; height: 24px; flex: 0 0 auto; }
+  .switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .switch-track { display: block; width: 42px; height: 24px; border-radius: 20px; background: #94a3b8; cursor: pointer; }
+  .switch-track::after { content: ""; display: block; width: 18px; height: 18px; margin: 3px; border-radius: 50%; background: #fff; transition: transform .15s ease; }
+  .switch input:checked + .switch-track { background: #25815a; }
+  .switch input:checked + .switch-track::after { transform: translateX(18px); }
+  .switch input:focus-visible + .switch-track { outline: 3px solid #86b7fe; outline-offset: 2px; }
+  .stats { display: grid; grid-template-columns: minmax(220px, 1.5fr) repeat(3, minmax(120px, 1fr)); align-items: center; gap: 16px; margin: 20px 0 16px; padding: 14px 0; border-top: 1px solid var(--input-border, #dfe6ee); border-bottom: 1px solid var(--input-border, #dfe6ee); }
+  .stat { min-width: 0; padding: 2px 14px; border-left: 1px solid var(--input-border, #dfe6ee); }
+  .stat-primary { padding-left: 0; border-left: 0; }
+  .stat-label { display: block; margin-bottom: 4px; color: var(--secondary-text, #64748b); font-size: 12px; font-weight: 550; }
+  .stat-value { display: block; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stat-primary .stat-value { font-size: 27px; font-weight: 750; letter-spacing: -.025em; }
+  .details { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 10px 16px; padding: 8px 0 18px; }
+  .detail { min-width: 0; }
+  .detail-label { display: block; margin-bottom: 3px; color: var(--secondary-text, #64748b); font-size: 12px; }
+  .detail-value { overflow-wrap: anywhere; font-weight: 600; }
+  .week-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 12px; }
+  .week-toolbar h2 { margin: 0; font-size: 18px; }
+  .add-week-controls { display: none; align-items: center; gap: 8px; }
+  .add-week-controls.is-open { display: flex; }
+  .control-input, .product-search, .quantity-input { min-height: 36px; border: 1px solid var(--input-border, #dfe6ee); border-radius: 6px; padding: 6px 9px; font: inherit; background: var(--container-bg, #fff); color: inherit; }
+  .control-input { width: 112px; }
+  .product-search { width: min(320px, 100%); }
+  .search-row { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+  .week-list { display: grid; gap: 4px; }
+  .week-card { min-width: 0; border-bottom: 1px solid var(--input-border, #dfe6ee); background: var(--container-bg, #fff); }
+  .week-heading { min-width: 0; padding: 13px 10px; }
+  .week-toggle { display: flex; align-items: center; gap: 10px; min-width: 240px; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .chevron { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; flex: 0 0 24px; border: 1px solid var(--input-border, #dfe6ee); border-radius: 50%; color: var(--secondary-text, #64748b); transition: transform .18s ease; }
+  .week-toggle[aria-expanded="true"] .chevron, .type-toggle[aria-expanded="true"] .chevron { transform: rotate(90deg); }
+  .week-date { display: block; font-weight: 700; }
+  .week-number { display: block; margin-top: 3px; color: var(--secondary-text, #64748b); font-size: 12px; }
+  .week-metrics { display: flex; justify-content: flex-end; align-items: center; gap: clamp(12px, 2.5vw, 32px); min-width: 0; }
+  .week-metric { min-width: 84px; text-align: right; white-space: nowrap; }
+  .week-metric-label { display: block; margin-bottom: 3px; color: var(--secondary-text, #64748b); font-size: 11px; }
+  .week-metric-value { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .week-panel, .type-products { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .18s ease; }
+  .week-panel.is-open, .type-products.is-open { grid-template-rows: 1fr; }
+  .collapse-inner { min-height: 0; overflow: hidden; }
+  .week-content { padding: 0 12px 14px 42px; }
+  .week-breakdown { border-top: 1px solid #e8edf2; }
+  .type-group { border-bottom: 1px solid #edf0f3; }
+  .type-group:last-child { border-bottom: 0; }
+  .type-row { display: grid; grid-template-columns: minmax(180px, 1fr) repeat(3, minmax(100px, 150px)); align-items: center; gap: 12px; padding: 10px 8px; }
+  .type-toggle { display: flex; align-items: center; gap: 9px; min-width: 0; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .type-toggle .chevron { width: 20px; height: 20px; flex-basis: 20px; border: 0; }
+  .type-name { overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+  .type-metric { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .type-product-count { color: var(--secondary-text, #64748b); }
+  .product-list { padding: 0 8px 7px 36px; }
+  .product-row { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(110px, 150px) minmax(110px, 150px) 90px; align-items: center; gap: 12px; min-width: 0; padding: 9px 10px; border-top: 1px solid #f0f2f5; border-radius: 5px; transition: background-color .12s ease; }
+  .product-row:hover { background: #f8fafb; }
+  .product-description { min-width: 0; overflow-wrap: anywhere; font-weight: 550; }
+  .stock-code { display: block; margin-top: 2px; color: var(--secondary-text, #64748b); font-size: 12px; font-weight: 400; }
+  .product-col-label { display: none; color: var(--secondary-text, #64748b); font-size: 11px; }
+  .quantity-input { width: 104px; min-height: 32px; justify-self: end; padding: 5px 8px; border-color: #cfd7e1; text-align: right; font-variant-numeric: tabular-nums; }
+  .estimated-cost { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .remove-product { justify-self: end; border: 0; border-radius: 5px; padding: 6px 8px; background: transparent; color: var(--secondary-text, #64748b); font: inherit; font-size: 12px; cursor: pointer; }
+  .remove-product:hover { background: #f3f4f6; color: #8c4141; }
+  .week-toggle:hover .week-date, .type-toggle:hover .type-name { text-decoration: underline; text-underline-offset: 3px; }
+  .week-tools { justify-content: flex-start; flex-wrap: wrap; margin-top: 12px; }
+  .week-add-form { justify-content: flex-start; flex-wrap: wrap; margin-top: 12px; padding: 12px; border: 1px solid #e8edf2; border-radius: 7px; background: #fafbfd; }
+  .week-add-form[hidden] { display: none; }
+  .week-add-form select { min-width: min(300px, 100%); max-width: 100%; min-height: 36px; padding: 6px 9px; border: 1px solid var(--input-border, #dfe6ee); border-radius: 6px; background: #fff; font: inherit; }
+  .empty-state, .catalog-empty { padding: 18px 8px; color: var(--secondary-text, #64748b); text-align: center; }
+  .area-warning { margin: 0 0 12px; padding: 10px 12px; border: 1px solid #e5d6b1; border-radius: 7px; background: #fbf8ef; color: #6b5b32; font-size: 13px; }
+  .no-results { display: none; padding: 18px; color: var(--secondary-text, #64748b); text-align: center; }
+  .no-results.is-visible { display: block; }
+  @media (max-width: 800px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat-primary { grid-column: 1 / -1; }
+    .details { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .week-heading { align-items: flex-start; flex-wrap: wrap; }
+    .week-toggle { min-width: 0; }
+    .week-metrics { width: calc(100% - 34px); justify-content: space-between; gap: 8px; margin-left: 34px; }
+    .week-metric { text-align: left; }
+    .type-row { grid-template-columns: minmax(150px, 1fr) repeat(3, minmax(80px, 120px)); gap: 8px; }
+    .product-row { grid-template-columns: minmax(170px, 1fr) 120px 120px 75px; gap: 8px; }
+  }
+  @media (max-width: 560px) {
+    .budget-page { margin: 12px auto; padding: 0 10px 24px; }
+    .budget-panel { padding: 14px; }
+    .editor-toolbar { margin: 14px -14px 14px; padding: 9px 14px; }
+    .page-heading h1 { font-size: 20px; }
+    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 0; }
+    .stat { padding: 4px 8px; }
+    .stat-primary { grid-column: 1 / -1; padding: 2px 0 10px; border: 0; }
+    .stat-value { font-size: 15px; }
+    .stat-primary .stat-value { font-size: 26px; }
+    .details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .toolbar-actions { gap: 6px; }
+    .toolbar-actions .btn { padding: 7px 9px; font-size: 13px; }
+    .week-heading { padding: 11px 6px; }
+    .week-metrics { width: 100%; margin-left: 0; padding-left: 34px; gap: 5px; }
+    .week-metric { min-width: 0; white-space: normal; }
+    .week-metric-label { font-size: 10px; }
+    .week-metric-value { font-size: 12px; }
+    .week-content { padding: 0 0 12px; }
+    .type-row { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding: 10px 4px; }
+    .type-toggle { grid-column: 1 / -1; min-height: 30px; }
+    .type-metric { text-align: left; font-size: 12px; }
+    .type-metric::before { display: inline; margin-right: 5px; color: var(--secondary-text, #64748b); font-size: 11px; }
+    .type-products-count::before { content: "Products"; }
+    .type-total-quantity::before { content: "Quantity"; }
+    .type-total-cost::before { content: "Cost"; }
+    .product-list { padding: 0 0 5px 10px; }
+    .product-row { grid-template-columns: minmax(0, 1fr) 112px; gap: 6px 10px; padding: 10px 6px; }
+    .product-row > :first-child { grid-column: 1 / -1; }
+    .product-col-label { display: block; margin-bottom: 3px; }
+    .quantity-input { width: 112px; justify-self: start; }
+    .estimated-cost { text-align: left; }
+    .remove-product { grid-column: 2; grid-row: 3; align-self: end; }
+    .week-add-form { display: grid; grid-template-columns: 1fr; }
+    .week-add-form { align-items: stretch; }
+    .week-add-form select, .week-add-form .product-search { width: 100%; min-width: 0; }
+  }
+  [data-budget-product][hidden] { display: none !important; }
 </style>
-<div class="page-wrap">
-  <div class="card">
-    <div class="toolbar">
+
+<main class="budget-page">
+  <section class="budget-panel" aria-labelledby="pageTitle">
+    <header class="page-heading">
       <div>
-        <h2 style="margin:0;">{{ budget.project_name }}</h2>
-        <div class="muted">Budget editor</div>
+        <h1 id="pageTitle">{{ budget.project_name }}</h1>
+        <div class="muted">Project budget editor</div>
       </div>
       <a class="btn btn-secondary" href="{{ url_for('agri.budgets_overview', tab='projects') }}">Back to projects</a>
-    </div>
+    </header>
 
-    <div class="stats">
-      <div class="stat"><strong>Crop</strong><div>{{ budget.crop }}</div></div>
-      <div class="stat"><strong>Planting date</strong><div>{{ budget.planting_date }}</div></div>
-      <div class="stat"><strong>Actual project area</strong><div>{{ '%.2f'|format(budget.project_ha) }} ha</div></div>
-      <div class="stat"><strong>Budgeted area</strong><div>{{ '%.2f'|format(budget.budget_ha) }} ha</div></div>
-      <div class="stat"><strong>Template</strong><div>{{ budget.template }}</div></div>
-      <div class="stat"><strong>Estimated total</strong><div id="budgetTotal">R {{ '%.2f'|format(total_budget) }}</div></div>
-      <div class="stat"><strong>Estimated per hectare</strong><div id="budgetPerHa">R {{ '%.2f'|format(total_per_ha) }}</div></div>
-    </div>
-
-    <div class="field-grid">
-      <div class="field">
-        <label>Budget status</label>
-        <div class="status-control">
-          <label class="switch" for="budgetActive">
-            <input id="budgetActive" type="checkbox" {% if budget.is_active %}checked{% endif %} />
-            <span class="switch-track"></span>
-          </label>
-          <strong id="statusLabel">{{ 'Active' if budget.is_active else 'Inactive' }}</strong>
-        </div>
+    <div class="stats" aria-live="polite">
+      <div class="stat stat-primary">
+        <span class="stat-label">Estimated total budget</span>
+        <strong class="stat-value" id="budgetTotal">R {{ '%.2f'|format(total_budget) }}</strong>
+      </div>
+      <div class="stat stat-primary">
+        <span class="stat-label">Estimated budget per hectare</span>
+        <strong class="stat-value" id="budgetPerHa">R {{ '%.2f'|format(total_per_ha) }}</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Total quantity</span>
+        <strong class="stat-value" id="budgetQuantity">0.00</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Products budgeted</span>
+        <strong class="stat-value" id="budgetProductCount">0</strong>
       </div>
     </div>
 
-    <div style="margin-bottom:12px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-      <button class="btn btn-primary" id="saveBudgetBtn" type="button">Save budget</button>
-      <button class="btn btn-danger" id="deleteBudgetBtn" type="button">Delete budget</button>
+    <div class="details">
+      <div class="detail"><span class="detail-label">Crop</span><span class="detail-value">{{ budget.crop }}</span></div>
+      <div class="detail"><span class="detail-label">Planting date</span><span class="detail-value">{{ budget.planting_date }}</span></div>
+      <div class="detail"><span class="detail-label">Actual project area</span><span class="detail-value">{{ '%.2f'|format(budget.project_ha) }} ha</span></div>
+      <div class="detail"><span class="detail-label">Budgeted area</span><span class="detail-value">{{ '%.2f'|format(budget.budget_ha) }} ha</span></div>
+      <div class="detail"><span class="detail-label">Template</span><span class="detail-value">{{ budget.template }}</span></div>
     </div>
 
-    <div class="week-range">
-      <label for="weekStart">First relational week<input id="weekStart" type="number" step="1" /></label>
-      <label for="weekEnd">Last relational week<input id="weekEnd" type="number" step="1" /></label>
-      <span class="muted week-range-note">Week 0 is the planting week. Extend either end as needed.</span>
+    <div class="editor-toolbar">
+      <div class="status-control">
+        <label class="switch" for="budgetActive">
+          <input id="budgetActive" type="checkbox" {% if budget.is_active %}checked{% endif %} />
+          <span class="switch-track"></span>
+        </label>
+        <strong id="statusLabel">{{ 'Active' if budget.is_active else 'Inactive' }}</strong>
+      </div>
+      <div class="toolbar-actions">
+        <button class="btn btn-primary" id="saveBudgetBtn" type="button">Save budget</button>
+        <button class="btn btn-danger" id="deleteBudgetBtn" type="button">Delete budget</button>
+      </div>
     </div>
-    <input class="search" id="productSearch" type="search" placeholder="Search crop products" aria-label="Search crop products" />
-    <div class="grid-wrap">
-      <table class="product-table">
-        <thead id="budgetHeader"></thead>
-        <tbody id="budgetBody"></tbody>
-      </table>
+
+    {% if budget.budget_ha <= 0 %}
+    <p class="area-warning">Budgeted hectares are zero. Existing quantities and prices are preserved; quantity editing and adding products remain unavailable until the budget area is greater than zero.</p>
+    {% endif %}
+
+    <div class="week-toolbar">
+      <h2>Weekly budget</h2>
+      <div class="week-tools">
+        <div class="add-week-controls" id="addWeekControls">
+          <label class="field-label" for="newWeekNumber">Relational week</label>
+          <input class="control-input" id="newWeekNumber" type="number" step="1" value="0" aria-label="Relational week number" />
+          <button class="btn btn-primary btn-small" id="confirmAddWeek" type="button">Add week</button>
+        </div>
+        <button class="btn btn-secondary btn-small" id="showAddWeek" type="button">Add week</button>
+      </div>
     </div>
-  </div>
-</div>
+    <p class="muted" style="margin:0 0 10px; font-size:12px;">Weeks without products are remembered in this browser. Weeks containing products are saved with the budget.</p>
+    <p class="area-warning" id="weekStorageWarning" hidden></p>
+    <div class="search-row">
+      <input class="product-search" id="productSearch" type="search" placeholder="Filter budgeted products" aria-label="Filter budgeted products" />
+    </div>
+    <div class="week-list" id="weekList"></div>
+    <div class="no-results" id="noWeekResults">No weeks match this product search.</div>
+  </section>
+</main>
+
 <script>
-  const budgetId = {{ budget.id }};
+  const budgetId = {{ budget.id | tojson }};
   const budgetHa = Number({{ budget.budget_ha | tojson }} || 0);
-  let weeks = {{ weeks | tojson }};
+  const initialTotalPerHa = Number({{ total_per_ha | tojson }} || 0);
+  const plantingDate = {{ budget.planting_date | tojson }};
+  const weeks = {{ weeks | tojson }};
   const products = {{ products | tojson }};
-  const budgetBody = document.getElementById('budgetBody');
+  const weekList = document.getElementById('weekList');
+  const expandedWeeks = new Set();
+  const expandedTypes = new Set();
+  const weekStorageKey = `fermesync-project-budget-weeks:${budgetId}`;
+  const money = (value) => `R ${Number(value || 0).toFixed(2)}`;
+  const typeStateKey = (week, type) => JSON.stringify([String(week), type || 'Unclassified']);
 
   function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -105,159 +231,511 @@
     })[character]);
   }
 
-  function productCostPerHa(product) {
-    const totalQuantity = Object.values(product.values).reduce((sum, quantity) => sum + Number(quantity || 0), 0);
-    return totalQuantity * Number(product.unit_price || 0);
+  function getProduct(week, stockId) {
+    return products.find((product) => String(product.stock_id) === String(stockId));
   }
 
-  function renderBudget() {
-    renderHeader();
-    if (!products.length) {
-      budgetBody.innerHTML = `<tr><td class="empty-state" colspan="${weeks.length + 5}">No products are linked to this crop.</td></tr>`;
-      updateTotals();
-      return;
+  function productHasWeek(product, week) {
+    return Object.prototype.hasOwnProperty.call(product.values, String(week));
+  }
+
+  function getPrice(product, week) {
+    const price = product.prices[String(week)];
+    return Number(price === undefined ? product.catalog_price : price) || 0;
+  }
+
+  function getWeekStart(relationalWeek) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(plantingDate)) return null;
+    const planting = new Date(`${plantingDate}T00:00:00Z`);
+    const mondayOffset = (planting.getUTCDay() + 6) % 7;
+    const weekStart = new Date(Date.UTC(
+      planting.getUTCFullYear(),
+      planting.getUTCMonth(),
+      planting.getUTCDate() - mondayOffset + (relationalWeek * 7)
+    ));
+    if (Number.isNaN(weekStart.getTime())) return null;
+    return `${weekStart.getUTCFullYear()}-${String(weekStart.getUTCMonth() + 1).padStart(2, '0')}-${String(weekStart.getUTCDate()).padStart(2, '0')}`;
+  }
+
+  function getCalendarWeek(dateValue) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue || '')) return 'Calendar week unavailable';
+    const date = new Date(`${dateValue}T00:00:00Z`);
+    if (Number.isNaN(date.getTime())) return 'Calendar week unavailable';
+    date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
+    const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+    const week = Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
+    return `${date.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+  }
+
+  function persistWeeks() {
+    try {
+      localStorage.setItem(weekStorageKey, JSON.stringify(
+        weeks.map((week) => Number(week.relational_week))
+      ));
+      const warning = document.getElementById('weekStorageWarning');
+      warning.hidden = true;
+      warning.textContent = '';
+    } catch (error) {
+      const warning = document.getElementById('weekStorageWarning');
+      warning.hidden = false;
+      warning.textContent = 'This browser could not store empty weeks. Save weeks with products to keep them in the budget.';
     }
-    budgetBody.innerHTML = products.map((product) => `
-      <tr data-stock-id="${escapeHtml(product.stock_id)}" data-search="${escapeHtml(`${product.stock_description} ${product.stock_code}`.toLowerCase())}">
-        <td class="product-name">${escapeHtml(product.stock_description)}<div class="muted">${escapeHtml(product.stock_code || '')}</div></td>
-        <td class="numeric"><input class="price-input" type="number" min="0" step="0.01" value="${escapeHtml(product.unit_price)}" data-price-stock="${escapeHtml(product.stock_id)}" aria-label="Unit price for ${escapeHtml(product.stock_description)}" /></td>
-        <td class="numeric" data-cost-stock="${escapeHtml(product.stock_id)}">R ${productCostPerHa(product).toFixed(2)}</td>
-        <td class="numeric" data-quantity-total-stock="${escapeHtml(product.stock_id)}"></td>
-        <td class="numeric" data-cost-total-stock="${escapeHtml(product.stock_id)}"></td>
-        ${weeks.map((week) => `<td class="numeric"><input class="quantity-input" type="number" min="0" step="0.01" value="${Number(product.values[week] || 0) || ''}" data-week="${week}" data-quantity-stock="${escapeHtml(product.stock_id)}" aria-label="${escapeHtml(product.stock_description)} quantity per hectare for week ${week}" /></td>`).join('')}
-      </tr>
-    `).join('');
-    applySearch();
-    updateTotals();
   }
 
-  function renderHeader() {
-    document.getElementById('budgetHeader').innerHTML = `
-      <tr>
-        <th>Product</th>
-        <th class="numeric">Unit price</th>
-        <th class="numeric">Cost/ha</th>
-        <th class="numeric">Total quantity</th>
-        <th class="numeric">Total cost</th>
-        ${weeks.map((week) => `<th class="numeric">Week ${week}</th>`).join('')}
-      </tr>
+  function restoreWeeks() {
+    try {
+      const storedWeeks = JSON.parse(localStorage.getItem(weekStorageKey) || '[]');
+      if (!Array.isArray(storedWeeks)) return;
+      storedWeeks.forEach((value) => {
+        const relationalWeek = value;
+        if (!Number.isSafeInteger(relationalWeek) || relationalWeek < -5200 || relationalWeek > 5200) return;
+        if (weeks.some((week) => Number(week.relational_week) === relationalWeek)) return;
+        const weekStart = getWeekStart(relationalWeek);
+        if (!weekStart) return;
+        weeks.push({
+          relational_week: relationalWeek,
+          week_start: weekStart,
+          calendar_week: getCalendarWeek(weekStart)
+        });
+      });
+    } catch (error) {
+      const warning = document.getElementById('weekStorageWarning');
+      warning.hidden = false;
+      warning.textContent = 'Saved empty weeks could not be read from this browser.';
+    }
+  }
+
+  function displayDateRange(dateValue) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue || '')) return 'Date unavailable';
+    const start = new Date(`${dateValue}T00:00:00Z`);
+    const end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + 6);
+    const formatter = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    const yearFormatter = new Intl.DateTimeFormat(undefined, { year: 'numeric', timeZone: 'UTC' });
+    return `${formatter.format(start)} – ${formatter.format(end)} ${yearFormatter.format(end)}`;
+  }
+
+  function aggregateWeek(week) {
+    const byType = new Map();
+    let quantity = 0;
+    let cost = 0;
+    let productCount = 0;
+    products.forEach((product) => {
+      if (!productHasWeek(product, week)) return;
+      const totalQuantity = Number(product.values[String(week)] || 0);
+      const totalCost = totalQuantity * getPrice(product, week);
+      const type = product.product_type || 'Unclassified';
+      const totals = byType.get(type) || { quantity: 0, cost: 0 };
+      totals.quantity += totalQuantity;
+      totals.cost += totalCost;
+      byType.set(type, totals);
+      quantity += totalQuantity;
+      cost += totalCost;
+      productCount += 1;
+    });
+    return { byType, quantity, cost, productCount };
+  }
+
+  function renderBreakdown(byType, week, lines) {
+    const entries = Array.from(byType.entries()).sort(([left], [right]) => left.localeCompare(right));
+    if (!entries.length) return '<div class="empty-state">No products budgeted for this week.</div>';
+    return entries.map(([type, values]) => {
+      const stateKey = typeStateKey(week, type);
+      const expanded = expandedTypes.has(stateKey);
+      const typeProducts = lines.filter((product) => (product.product_type || 'Unclassified') === type);
+      return `
+        <section class="type-group" data-type-group data-type-name="${escapeHtml(type)}">
+          <div class="type-row">
+            <button class="type-toggle" type="button" data-type-toggle aria-expanded="${expanded}">
+              <span class="chevron" aria-hidden="true">›</span>
+              <span class="type-name">${escapeHtml(type)}</span>
+            </button>
+            <span class="type-metric type-products-count" data-type-count>${typeProducts.length}</span>
+            <span class="type-metric type-total-quantity" data-type-quantity>${values.quantity.toFixed(2)}</span>
+            <span class="type-metric type-total-cost" data-type-cost>${money(values.cost)}</span>
+          </div>
+          <div class="type-products${expanded ? ' is-open' : ''}" data-type-products>
+            <div class="collapse-inner">
+              <div class="product-list">${typeProducts.map((product) => renderProductRow(product, week)).join('')}</div>
+            </div>
+          </div>
+        </section>
+      `;
+    }).join('');
+  }
+
+  function renderProductRow(product, week) {
+    const totalQuantity = Number(product.values[String(week)] || 0);
+    const totalCost = totalQuantity * getPrice(product, week);
+    const searchText = `${product.product_type || 'Unclassified'} ${product.stock_description} ${product.stock_code}`.toLowerCase();
+    return `
+      <div class="product-row" data-budget-product data-stock-id="${escapeHtml(product.stock_id)}" data-product-search="${escapeHtml(searchText)}">
+        <div class="product-description">${escapeHtml(product.stock_description)}<span class="stock-code">${escapeHtml(product.stock_code || '')}</span></div>
+        <label><span class="product-col-label">Total quantity</span><input class="quantity-input" type="number" min="0" step="any" value="${totalQuantity || ''}" data-quantity-week="${week}" data-quantity-stock="${escapeHtml(product.stock_id)}" aria-label="Total quantity of ${escapeHtml(product.stock_description)} for relational week ${week}" ${budgetHa <= 0 ? 'disabled' : ''} /></label>
+        <div class="estimated-cost"><span class="product-col-label">Estimated cost</span><span data-product-cost>${money(totalCost)}</span></div>
+        <button class="remove-product" type="button" data-remove-stock="${escapeHtml(product.stock_id)}" data-product-week="${week}" ${budgetHa <= 0 ? 'disabled title="Increase budgeted hectares to edit quantities"' : ''}>Remove</button>
+      </div>
     `;
   }
 
-  function setWeekRange(start, end) {
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return;
-    weeks = Array.from({ length: end - start + 1 }, (_, index) => start + index);
-    renderBudget();
+  function availableProducts(week) {
+    return products.filter((product) => !productHasWeek(product, week));
+  }
+
+  function renderWeek(week) {
+    const number = Number(week.relational_week);
+    const key = String(number);
+    const startDate = week.week_start || getWeekStart(number);
+    const aggregate = aggregateWeek(key);
+    const lines = products.filter((product) => productHasWeek(product, key));
+    const available = availableProducts(key);
+    const options = available.map((product) => `
+      <option value="${escapeHtml(product.stock_id)}">${escapeHtml(product.stock_description)}${product.stock_code ? ` (${escapeHtml(product.stock_code)})` : ''}</option>
+    `).join('');
+    const expanded = expandedWeeks.has(key);
+    const calendarWeek = (week.calendar_week || getCalendarWeek(startDate)).replace(/^\d{4}-W/, 'Week ');
+    return `
+      <article class="week-card" data-week-card="${key}">
+        <header class="week-heading">
+          <button class="week-toggle" type="button" data-week-toggle="${key}" aria-expanded="${expanded}">
+            <span class="chevron" aria-hidden="true">›</span>
+            <span><span class="week-date">${escapeHtml(calendarWeek)} · ${escapeHtml(displayDateRange(startDate))}</span><span class="week-number">Relational week ${key}</span></span>
+          </button>
+          <div class="week-metrics">
+            <div class="week-metric"><span class="week-metric-label">Estimated cost</span><span class="week-metric-value" data-week-cost>${money(aggregate.cost)}</span></div>
+            <div class="week-metric"><span class="week-metric-label">Total quantity</span><span class="week-metric-value" data-week-quantity>${aggregate.quantity.toFixed(2)}</span></div>
+            <div class="week-metric"><span class="week-metric-label">Products</span><span class="week-metric-value" data-week-products>${aggregate.productCount}</span></div>
+          </div>
+        </header>
+        <div class="week-panel${expanded ? ' is-open' : ''}" data-week-content="${key}">
+          <div class="collapse-inner">
+            <div class="week-content">
+              <div class="week-breakdown" data-week-breakdown>${renderBreakdown(aggregate.byType, key, lines)}</div>
+              <div class="week-tools">
+                <button class="btn btn-secondary btn-small" type="button" data-add-product-toggle="${key}" ${budgetHa <= 0 ? 'disabled title="Increase budgeted hectares to add products"' : ''}>Add product</button>
+                <button class="btn btn-secondary btn-small" type="button" data-delete-week="${key}" ${aggregate.productCount > 0 ? 'disabled title="Remove products before removing this week"' : ''}>Remove empty week</button>
+              </div>
+              <form class="week-add-form" data-add-product-form="${key}" hidden>
+                ${available.length
+                  ? `<label class="field-label" for="productSearch-${key}">Find product</label>
+                     <input class="product-search" id="productSearch-${key}" type="search" placeholder="Search crop products" data-product-query="${key}" />
+                     <label class="field-label" for="productSelect-${key}">Product</label>
+                     <select id="productSelect-${key}" data-add-stock="${key}"><option value="">Select a product</option>${options}</select>
+                     <label class="field-label" for="productQuantity-${key}">Total quantity</label>
+                     <input class="quantity-input" id="productQuantity-${key}" type="number" min="0.01" step="any" value="1" data-add-quantity="${key}" />
+                     <button class="btn btn-primary btn-small" type="submit">Add product</button>`
+                  : '<span class="muted">All crop products are already in this week.</span>'}
+              </form>
+            </div>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderWeeks() {
+    weeks.sort((left, right) => Number(left.relational_week) - Number(right.relational_week));
+    weekList.innerHTML = weeks.map(renderWeek).join('');
+    updateTotals();
+    applySearch();
+  }
+
+  function updateWeek(week) {
+    const key = String(week);
+    const card = weekList.querySelector(`[data-week-card="${key}"]`);
+    if (!card) return;
+    const aggregate = aggregateWeek(key);
+    card.querySelector('[data-week-cost]').textContent = money(aggregate.cost);
+    card.querySelector('[data-week-quantity]').textContent = aggregate.quantity.toFixed(2);
+    card.querySelector('[data-week-products]').textContent = String(aggregate.productCount);
+    card.querySelector('[data-delete-week]').disabled = aggregate.productCount > 0;
+    card.querySelector('[data-delete-week]').title = aggregate.productCount > 0 ? 'Remove products before removing this week' : '';
+    card.querySelectorAll('[data-budget-product]').forEach((row) => {
+      const product = getProduct(key, row.dataset.stockId);
+      const quantity = Number(product.values[key] || 0);
+      row.querySelector('[data-product-cost]').textContent = money(quantity * getPrice(product, key));
+    });
+    card.querySelectorAll('[data-type-group]').forEach((group) => {
+      const type = group.dataset.typeName;
+      const typeProducts = products.filter((product) => (
+        productHasWeek(product, key) && (product.product_type || 'Unclassified') === type
+      ));
+      const typeQuantity = typeProducts.reduce((sum, product) => sum + Number(product.values[key] || 0), 0);
+      const typeCost = typeProducts.reduce((sum, product) => (
+        sum + Number(product.values[key] || 0) * getPrice(product, key)
+      ), 0);
+      group.querySelector('[data-type-count]').textContent = String(typeProducts.length);
+      group.querySelector('[data-type-quantity]').textContent = typeQuantity.toFixed(2);
+      group.querySelector('[data-type-cost]').textContent = money(typeCost);
+    });
+    updateTotals();
   }
 
   function updateTotals() {
-    const totalPerHa = products.reduce((sum, product) => sum + productCostPerHa(product), 0);
-    document.getElementById('budgetPerHa').textContent = `R ${totalPerHa.toFixed(2)}`;
-    document.getElementById('budgetTotal').textContent = `R ${(totalPerHa * budgetHa).toFixed(2)}`;
-    products.forEach((product) => {
-      const stockId = CSS.escape(String(product.stock_id));
-      const totalQuantity = Object.values(product.values).reduce((sum, quantity) => sum + Number(quantity || 0), 0) * budgetHa;
-      const totalCost = productCostPerHa(product) * budgetHa;
-      const costCell = document.querySelector(`[data-cost-stock="${stockId}"]`);
-      const quantityCell = document.querySelector(`[data-quantity-total-stock="${stockId}"]`);
-      const totalCostCell = document.querySelector(`[data-cost-total-stock="${stockId}"]`);
-      if (costCell) costCell.textContent = `R ${productCostPerHa(product).toFixed(2)}`;
-      if (quantityCell) quantityCell.textContent = totalQuantity.toFixed(2);
-      if (totalCostCell) totalCostCell.textContent = `R ${totalCost.toFixed(2)}`;
+    let totalCost = 0;
+    let totalQuantity = 0;
+    let productCount = 0;
+    weeks.forEach((week) => {
+      const key = String(week.relational_week);
+      products.forEach((product) => {
+        if (!productHasWeek(product, key)) return;
+        const quantity = Number(product.values[key] || 0);
+        totalQuantity += quantity;
+        totalCost += quantity * getPrice(product, key);
+        productCount += 1;
+      });
     });
+    document.getElementById('budgetTotal').textContent = money(totalCost);
+    document.getElementById('budgetPerHa').textContent = money(budgetHa > 0 ? totalCost / budgetHa : initialTotalPerHa);
+    document.getElementById('budgetQuantity').textContent = totalQuantity.toFixed(2);
+    document.getElementById('budgetProductCount').textContent = String(productCount);
   }
 
   function applySearch() {
     const query = document.getElementById('productSearch').value.trim().toLowerCase();
-    budgetBody.querySelectorAll('tr[data-stock-id]').forEach((row) => {
-      row.classList.toggle('is-hidden', !row.dataset.search.includes(query));
+    let visibleWeeks = 0;
+    weekList.querySelectorAll('[data-week-card]').forEach((card) => {
+      let hasMatch = false;
+      card.querySelectorAll('[data-type-group]').forEach((group) => {
+        const rows = Array.from(group.querySelectorAll('[data-budget-product]'));
+        const matchingRows = rows.filter((row) => row.dataset.productSearch.includes(query));
+        const typeMatches = !query || matchingRows.length > 0;
+        if (typeMatches) hasMatch = true;
+        group.hidden = !typeMatches;
+        rows.forEach((row) => {
+          row.hidden = Boolean(query) && !row.dataset.productSearch.includes(query);
+        });
+        const type = group.dataset.typeName;
+        const week = card.dataset.weekCard;
+        const expanded = query ? typeMatches : expandedTypes.has(typeStateKey(week, type));
+        group.querySelector('[data-type-toggle]').setAttribute('aria-expanded', String(expanded));
+        group.querySelector('[data-type-products]').classList.toggle('is-open', expanded);
+      });
+      const isVisible = !query || hasMatch;
+      card.hidden = !isVisible;
+      const week = card.dataset.weekCard;
+      const expanded = query ? isVisible : expandedWeeks.has(week);
+      card.querySelector('[data-week-toggle]').setAttribute('aria-expanded', String(expanded));
+      card.querySelector('[data-week-content]').classList.toggle('is-open', expanded);
+      if (isVisible) visibleWeeks += 1;
     });
+    document.getElementById('noWeekResults').classList.toggle(
+      'is-visible',
+      (Boolean(query) && visibleWeeks === 0) || (!query && weeks.length === 0)
+    );
+    if (!query && weeks.length === 0) {
+      document.getElementById('noWeekResults').textContent = 'No weeks yet. Add a relational week to start this budget.';
+    } else {
+      document.getElementById('noWeekResults').textContent = 'No weeks match this product search.';
+    }
   }
 
   function collectLines() {
     const lines = [];
-    products.forEach((product) => {
-      Object.entries(product.values).forEach(([week, savedQuantity]) => {
-        const quantity = Number(savedQuantity || 0);
-        if (quantity > 0) {
-          lines.push({
-            stock_id: product.stock_id,
-            relational_week: Number(week),
-            quantity_per_ha: quantity,
-            unit_price: Number(product.unit_price || 0)
-          });
+    weeks.forEach((week) => {
+      const relationalWeek = Number(week.relational_week);
+      products.forEach((product) => {
+        const key = String(relationalWeek);
+        const totalQuantity = Number(product.values[key] || 0);
+        if (productHasWeek(product, key) && totalQuantity > 0) {
+          lines.push({ stock_id: product.stock_id, relational_week: relationalWeek, total_quantity: totalQuantity });
         }
       });
     });
     return lines;
   }
 
+  function addWeek() {
+    const input = document.getElementById('newWeekNumber');
+    const raw = input.value.trim();
+    if (!/^-?\d+$/.test(raw)) {
+      alert('Enter a whole relational week number.');
+      return;
+    }
+    const relationalWeek = Number(raw);
+    if (!Number.isSafeInteger(relationalWeek) || relationalWeek < -5200 || relationalWeek > 5200) {
+      alert('Relational week must be between -5200 and 5200.');
+      return;
+    }
+    if (weeks.some((week) => Number(week.relational_week) === relationalWeek)) {
+      alert('That relational week is already on this budget.');
+      return;
+    }
+    const weekStart = getWeekStart(relationalWeek);
+    if (!weekStart) {
+      alert('A valid planting date is required to add a week.');
+      return;
+    }
+    weeks.push({ relational_week: relationalWeek, week_start: weekStart, calendar_week: getCalendarWeek(weekStart) });
+    expandedWeeks.add(String(relationalWeek));
+    persistWeeks();
+    document.getElementById('addWeekControls').classList.remove('is-open');
+    input.value = '0';
+    renderWeeks();
+  }
+
   document.getElementById('budgetActive').addEventListener('change', (event) => {
     document.getElementById('statusLabel').textContent = event.target.checked ? 'Active' : 'Inactive';
   });
+  document.getElementById('showAddWeek').addEventListener('click', () => {
+    document.getElementById('addWeekControls').classList.add('is-open');
+    document.getElementById('newWeekNumber').focus();
+  });
+  document.getElementById('confirmAddWeek').addEventListener('click', addWeek);
+  document.getElementById('newWeekNumber').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') addWeek();
+  });
   document.getElementById('productSearch').addEventListener('input', applySearch);
-  document.getElementById('weekStart').value = weeks[0];
-  document.getElementById('weekEnd').value = weeks[weeks.length - 1];
-  document.getElementById('weekStart').addEventListener('change', () => {
-    const start = Number(document.getElementById('weekStart').value);
-    let end = Number(document.getElementById('weekEnd').value);
-    if (start > end) {
-      end = start;
-      document.getElementById('weekEnd').value = end;
+
+  weekList.addEventListener('click', (event) => {
+    const toggle = event.target.closest('[data-week-toggle]');
+    if (toggle) {
+      const week = String(toggle.dataset.weekToggle);
+      if (expandedWeeks.has(week)) expandedWeeks.delete(week);
+      else expandedWeeks.add(week);
+      applySearch();
+      return;
     }
-    setWeekRange(start, end);
-  });
-  document.getElementById('weekEnd').addEventListener('change', () => {
-    let start = Number(document.getElementById('weekStart').value);
-    const end = Number(document.getElementById('weekEnd').value);
-    if (end < start) {
-      start = end;
-      document.getElementById('weekStart').value = start;
+    const typeToggle = event.target.closest('[data-type-toggle]');
+    if (typeToggle) {
+      const group = typeToggle.closest('[data-type-group]');
+      const card = typeToggle.closest('[data-week-card]');
+      const stateKey = typeStateKey(card.dataset.weekCard, group.dataset.typeName);
+      if (expandedTypes.has(stateKey)) expandedTypes.delete(stateKey);
+      else expandedTypes.add(stateKey);
+      applySearch();
+      return;
     }
-    setWeekRange(start, end);
+    const addToggle = event.target.closest('[data-add-product-toggle]');
+    if (addToggle) {
+      const week = String(addToggle.dataset.addProductToggle);
+      const form = weekList.querySelector(`[data-add-product-form="${week}"]`);
+      form.hidden = !form.hidden;
+      if (!form.hidden) {
+        expandedWeeks.add(week);
+        applySearch();
+        const productSearch = form.querySelector('[data-product-query]');
+        if (productSearch) productSearch.focus();
+      }
+      return;
+    }
+    const removeProduct = event.target.closest('[data-remove-stock]');
+    if (removeProduct) {
+      const week = String(removeProduct.dataset.productWeek);
+      const product = getProduct(week, removeProduct.dataset.removeStock);
+      if (product) {
+        delete product.values[week];
+        delete product.prices[week];
+        renderWeeks();
+      }
+      return;
+    }
+    const removeWeek = event.target.closest('[data-delete-week]');
+    if (removeWeek) {
+      const week = String(removeWeek.dataset.deleteWeek);
+      if (aggregateWeek(week).productCount > 0) return;
+      const index = weeks.findIndex((item) => String(item.relational_week) === week);
+      if (index >= 0) weeks.splice(index, 1);
+      expandedWeeks.delete(week);
+      persistWeeks();
+      products.forEach((product) => {
+        delete product.values[week];
+        delete product.prices[week];
+      });
+      renderWeeks();
+    }
   });
-  budgetBody.addEventListener('input', (event) => {
-    const stockId = event.target.dataset.priceStock || event.target.dataset.quantityStock;
-    if (!stockId) return;
+
+  weekList.addEventListener('input', (event) => {
+    const quantityInput = event.target.closest('[data-quantity-stock]');
+    if (quantityInput) {
+      if (!quantityInput.validity.valid) return;
+      const week = String(quantityInput.dataset.quantityWeek);
+      const product = getProduct(week, quantityInput.dataset.quantityStock);
+      const quantity = Number(quantityInput.value);
+      if (!product || !Number.isFinite(quantity) || quantity < 0) return;
+      product.values[week] = quantity;
+      updateWeek(week);
+      return;
+    }
+    const queryInput = event.target.closest('[data-product-query]');
+    if (queryInput) {
+      const week = String(queryInput.dataset.productQuery);
+      const select = weekList.querySelector(`[data-add-stock="${week}"]`);
+      const query = queryInput.value.trim().toLowerCase();
+      const currentValue = select.value;
+      select.innerHTML = `<option value="">Select a product</option>${availableProducts(week)
+        .filter((product) => `${product.stock_description} ${product.stock_code} ${product.product_type}`.toLowerCase().includes(query))
+        .map((product) => `<option value="${escapeHtml(product.stock_id)}">${escapeHtml(product.stock_description)}${product.stock_code ? ` (${escapeHtml(product.stock_code)})` : ''}</option>`).join('')}`;
+      if (availableProducts(week).some((product) => String(product.stock_id) === currentValue)) select.value = currentValue;
+    }
+  });
+
+  weekList.addEventListener('submit', (event) => {
+    const form = event.target.closest('[data-add-product-form]');
+    if (!form) return;
+    event.preventDefault();
+    const week = String(form.dataset.addProductForm);
+    const select = form.querySelector('[data-add-stock]');
+    const stockId = select.value;
+    const quantity = Number(form.querySelector('[data-add-quantity]').value);
     const product = products.find((item) => String(item.stock_id) === stockId);
-    if (!product) return;
-    if (event.target.dataset.priceStock) product.unit_price = Number(event.target.value || 0);
-    else product.values[event.target.dataset.week] = Number(event.target.value || 0);
-    updateTotals();
+    if (!product || productHasWeek(product, week) || !Number.isFinite(quantity) || quantity <= 0) {
+      alert('Select an available crop product and enter a total quantity greater than zero.');
+      return;
+    }
+    product.values[week] = quantity;
+    product.prices[week] = Number(product.catalog_price || 0);
+    expandedWeeks.add(week);
+    expandedTypes.add(typeStateKey(week, product.product_type || 'Unclassified'));
+    renderWeeks();
   });
 
   document.getElementById('saveBudgetBtn').addEventListener('click', async () => {
-    const payload = {
-      is_active: document.getElementById('budgetActive').checked,
-      lines: collectLines()
-    };
-
-    const response = await fetch(`/agri/project-budget/${budgetId}/save`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-
-    const result = await response.json();
-    if (result.success) {
+    if (budgetHa < 0) {
+      alert('Budgeted hectares must be a non-negative number before saving.');
+      return;
+    }
+    const invalidQuantity = weekList.querySelector('[data-quantity-stock]:invalid');
+    if (invalidQuantity) {
+      invalidQuantity.reportValidity();
+      return;
+    }
+    const saveButton = document.getElementById('saveBudgetBtn');
+    saveButton.disabled = true;
+    try {
+      const response = await fetch(`/agri/project-budget/${budgetId}/save`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          is_active: document.getElementById('budgetActive').checked,
+          weeks: weeks.map((week) => Number(week.relational_week)),
+          lines: collectLines()
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Unable to save budget.');
+      persistWeeks();
       window.location.reload();
-    } else {
-      alert(result.message || 'Unable to save budget');
+    } catch (error) {
+      alert(error.message || 'Unable to save budget.');
+      saveButton.disabled = false;
     }
   });
 
   document.getElementById('deleteBudgetBtn').addEventListener('click', async () => {
-    const confirmDelete = confirm('Delete this budget?');
-    if (!confirmDelete) return;
-    const response = await fetch(`/agri/project-budget/${budgetId}/delete`, { method: 'POST' });
-    const result = await response.json();
-    if (result.success) {
+    if (!confirm('Delete this budget?')) return;
+    try {
+      const response = await fetch(`/agri/project-budget/${budgetId}/delete`, { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Unable to delete budget.');
       window.location.href = '/agri/budgets?tab=projects';
-    } else {
-      alert(result.message || 'Unable to delete budget');
+    } catch (error) {
+      alert(error.message || 'Unable to delete budget.');
     }
   });
 
-  renderBudget();
+  restoreWeeks();
+  renderWeeks();
 </script>
 {% endblock %}

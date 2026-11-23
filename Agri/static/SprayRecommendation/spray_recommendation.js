@@ -105,6 +105,7 @@ function initProductSelects() {
 let PRODUCT_OPTIONS = "";
 let PRODUCTS_DATA = {}; // Store product data for modal editing: {stock_id: {reg_number, witholding_period, function}}
 let PROJECT_DEFAULTS = {};
+let SPRAY_CATALOGS_READY = Promise.resolve();
 
 async function updateMethods(projectId) {
     const methodSelect = $('#method_id');
@@ -118,9 +119,19 @@ async function updateMethods(projectId) {
     }
 
     try {
+        await SPRAY_CATALOGS_READY;
         const offline = window.sprayOfflineReady ? await window.sprayOfflineReady : window.SprayOffline;
         const project = document.querySelector(`#project_ids option[value="${projectId}"]`);
-        const cached = offline ? await offline.fetchMethods(project?.dataset.farmId) : null;
+        if (!project) {
+            throw new Error('The selected project is not available. Refresh projects and select it again.');
+        }
+        const farmId = project.dataset.farmId;
+        const normalizedFarmId = Number(farmId);
+        if (farmId === undefined || String(farmId).trim() === '' ||
+            !Number.isSafeInteger(normalizedFarmId)) {
+            throw new Error('The selected project does not have a valid farm ID for spray methods.');
+        }
+        const cached = offline ? await offline.fetchMethods(normalizedFarmId) : null;
         const methods = cached?.methods || [];
         console.log('Loaded spray methods for project', projectId, methods);
         methodSelect.empty().append('<option value="">Select method</option>');
@@ -156,6 +167,7 @@ async function updateProducts(projectIds, force = false) {
         proj_attr_whse_id: option.dataset.whseId,
         proj_attr_crop_id: option.dataset.cropId
     }));
+    await SPRAY_CATALOGS_READY;
     const offline = window.sprayOfflineReady ? await window.sprayOfflineReady : window.SprayOffline;
     let data;
 
@@ -248,9 +260,35 @@ async function updateProjects(force = false, loadAllData = false) {
 
     try {
         const offline = window.sprayOfflineReady ? await window.sprayOfflineReady : window.SprayOffline;
-        const data = offline
-                ? { success: true, projects: (await (loadAllData ? offline.initializeData(force) : offline.fetchProjects(force))).projects }
-            : await request(`/agri/fetch_projects_for_warehouse`).then(response => response.json());
+        let data;
+        if (offline) {
+            if (loadAllData) {
+                const catalogNames = ['products', 'spray methods'];
+                SPRAY_CATALOGS_READY = Promise.allSettled([
+                    offline.refreshProducts(force),
+                    offline.refreshMethods(force)
+                ]).then(catalogResults => {
+                    const catalogErrors = catalogResults
+                        .map((result, index) => result.status === 'rejected'
+                            ? `${catalogNames[index]}: ${result.reason?.message || result.reason}`
+                            : null)
+                        .filter(Boolean);
+                    if (catalogErrors.length) {
+                        console.error('Failed to refresh spray catalogs:', catalogErrors);
+                        Swal.fire({
+                            icon: 'warning',
+                            title: 'Spray data partially loaded',
+                            text: 'Projects were loaded, but some product or spray method data could not be refreshed. Refresh the data before creating a recommendation.'
+                        });
+                    }
+                    return catalogResults;
+                });
+            }
+            const projectData = await offline.fetchProjects(force);
+            data = { success: true, projects: projectData.projects };
+        } else {
+            data = await request(`/agri/fetch_projects_for_warehouse`).then(response => response.json());
+        }
         console.log(data)
         if (data.success === true && data.projects && data.projects.length > 0) {
             data.projects.forEach(project => {
@@ -1295,4 +1333,392 @@ document.getElementById('edit-defaults-modal').addEventListener('click', functio
         closeEditDefaultsModal();
     }
 });
+
+const sprayBudgetModal = document.getElementById('spray-budget-modal');
+let sprayBudgetData = null;
+let sprayBudgetRequestId = 0;
+
+function formatBudgetNumber(value) {
+    return new Intl.NumberFormat(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    }).format(Number(value) || 0);
+}
+
+function formatBudgetCost(value) {
+    return new Intl.NumberFormat('en-ZA', {
+        style: 'currency',
+        currency: 'ZAR'
+    }).format(Number(value) || 0);
+}
+
+function renderSprayBudgetSummary() {
+    if (!sprayBudgetData) return;
+
+    const summary = document.getElementById('spray-budget-summary');
+    const rows = document.getElementById('spray-budget-rows');
+    summary.replaceChildren();
+    rows.replaceChildren();
+
+    const addStat = (label, value) => {
+        const stat = document.createElement('div');
+        stat.className = 'spray-budget-stat';
+        const title = document.createElement('span');
+        title.textContent = label;
+        const amount = document.createElement('strong');
+        amount.textContent = value;
+        stat.append(title, amount);
+        summary.appendChild(stat);
+    };
+
+    const totals = sprayBudgetData.totals;
+    addStat('Budget to date', formatBudgetCost(totals.cumulative_budget_cost));
+    addStat('Actual to date', formatBudgetCost(totals.actual_cost));
+    const products = sprayBudgetData.products.slice().sort((left, right) =>
+        left.product_description.localeCompare(right.product_description)
+    );
+    const groups = Array.from(products.reduce((map, product) => {
+        const productType = product.product_type || 'Unclassified';
+        if (!map.has(productType)) map.set(productType, []);
+        map.get(productType).push(product);
+        return map;
+    }, new Map()).entries()).sort((left, right) => left[0].localeCompare(right[0]));
+
+    const appendProductRow = (product, groupId = null) => {
+        const tr = document.createElement('tr');
+        tr.className = 'spray-budget-product-row';
+        if (groupId !== null) {
+            tr.dataset.budgetGroup = groupId;
+            tr.hidden = true;
+        }
+        const name = document.createElement('td');
+        const productName = document.createElement('span');
+        productName.className = 'spray-budget-product-name';
+        productName.textContent = product.product_description;
+        name.appendChild(productName);
+        tr.appendChild(name);
+        [
+            ['This Week', product.budget_cost],
+            ['Budget to Date', product.cumulative_budget_cost],
+            ['Actual to Date', product.actual_cost]
+        ].forEach(([label, value]) => {
+            const cell = document.createElement('td');
+            cell.dataset.label = label;
+            cell.textContent = formatBudgetCost(value);
+            tr.appendChild(cell);
+        });
+        rows.appendChild(tr);
+    };
+
+    if (!products.length) {
+        const empty = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 4;
+        cell.className = 'spray-budget-empty';
+        cell.textContent = 'No product budget or actuals are available to compare.';
+        empty.appendChild(cell);
+        rows.appendChild(empty);
+        return;
+    }
+
+    groups.forEach(([productType, groupProducts], groupIndex) => {
+        const groupId = `spray-budget-group-${groupIndex}`;
+        const groupRow = document.createElement('tr');
+        groupRow.className = 'spray-budget-group-row';
+        const title = document.createElement('td');
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'spray-budget-group-toggle';
+        toggle.setAttribute('aria-expanded', 'false');
+        const icon = document.createElement('span');
+        icon.className = 'spray-budget-group-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = '+';
+        const label = document.createElement('span');
+        label.textContent = `${productType} (${groupProducts.length})`;
+        toggle.append(icon, label);
+        toggle.addEventListener('click', () => {
+            const expanded = toggle.getAttribute('aria-expanded') !== 'true';
+            toggle.setAttribute('aria-expanded', String(expanded));
+            icon.textContent = expanded ? '−' : '+';
+            rows.querySelectorAll('tr[data-budget-group]').forEach(productRow => {
+                if (productRow.dataset.budgetGroup === groupId) {
+                    productRow.hidden = !expanded;
+                }
+            });
+        });
+        title.appendChild(toggle);
+        groupRow.appendChild(title);
+
+        [
+            ['This Week', 'budget_cost'],
+            ['Budget to Date', 'cumulative_budget_cost'],
+            ['Actual to Date', 'actual_cost']
+        ].forEach(([labelText, property]) => {
+            const cell = document.createElement('td');
+            cell.dataset.label = labelText;
+            const total = groupProducts.reduce((sum, product) =>
+                sum + (Number(product[property]) || 0), 0
+            );
+            cell.textContent = formatBudgetCost(total);
+            groupRow.appendChild(cell);
+        });
+        rows.appendChild(groupRow);
+        groupProducts.forEach(product => appendProductRow(product, groupId));
+    });
+}
+
+function getSprayBudgetProducts(data) {
+    return data.products.filter(product =>
+        product.budget_quantity > 0 && product.recommendation_rate > 0
+    );
+}
+
+function renderSprayWeekBudgetProducts(products, emptyMessage = 'No products budgeted for this week.') {
+    const body = document.getElementById('spray-budget-week-products');
+    body.replaceChildren();
+    const weeklyProducts = products.filter(product => product.budget_quantity > 0);
+    if (!weeklyProducts.length) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 2;
+        cell.className = 'spray-week-budget-empty';
+        cell.textContent = emptyMessage;
+        row.appendChild(cell);
+        body.appendChild(row);
+        return;
+    }
+
+    weeklyProducts.forEach(product => {
+        const row = document.createElement('tr');
+        const name = document.createElement('td');
+        name.textContent = product.product_description;
+        const quantity = document.createElement('td');
+        quantity.textContent = `${formatBudgetNumber(product.budget_quantity)}${product.stocking_unit_code ? ` ${product.stocking_unit_code}` : ''}`;
+        row.append(name, quantity);
+        body.appendChild(row);
+    });
+}
+
+async function loadSprayBudgetSummary() {
+    if (!sprayBudgetModal) return;
+    const requestId = ++sprayBudgetRequestId;
+    const date = document.getElementById('spray_date').value;
+    const projectIds = $('#project_ids').val() || [];
+    const status = document.getElementById('spray-budget-status');
+    const inlineStatus = document.getElementById('spray-budget-inline-status');
+    const refreshButton = document.getElementById('spray-budget-refresh');
+    const useProductsButton = document.getElementById('spray-budget-use-products');
+    sprayBudgetData = null;
+    document.getElementById('spray-budget-rows').replaceChildren();
+    document.getElementById('spray-budget-summary').replaceChildren();
+    status.classList.remove('spray-budget-status-error', 'spray-budget-status-warning');
+    inlineStatus.classList.remove('spray-budget-status-error', 'spray-budget-status-warning');
+    status.hidden = true;
+    document.getElementById('spray-budget-project-context').textContent = '';
+    document.getElementById('spray-budget-coverage').textContent = '';
+
+    if (!date || !projectIds.length) {
+        document.getElementById('spray-budget-week').textContent = 'Select a date and project to view budget details.';
+        inlineStatus.textContent = 'Select a date and project to view this week’s budget.';
+        renderSprayWeekBudgetProducts([], 'Select a date and project to view this week’s budget.');
+        refreshButton.disabled = true;
+        useProductsButton.disabled = true;
+        return;
+    }
+
+    const params = new URLSearchParams({ date });
+    projectIds.forEach(projectId => params.append('project_ids', projectId));
+    status.textContent = 'Loading budget and actuals…';
+    inlineStatus.textContent = 'Loading this week’s budget…';
+    refreshButton.disabled = true;
+    useProductsButton.disabled = true;
+    try {
+        const response = await fetch(`/agri/spray-recommendation/budget-summary?${params}`, {
+            credentials: 'same-origin'
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || `Unable to load budget summary (${response.status}).`);
+        }
+        if (requestId !== sprayBudgetRequestId) return;
+        sprayBudgetData = data;
+        document.getElementById('spray-budget-week').textContent =
+            `${data.week.label} (${data.week.start} to ${data.week.end})`;
+        const selectedCount = data.selected_project_count;
+        const projectsWithoutProgrammeStart = data.projects.filter(project =>
+            !project.has_programme_start
+        );
+        const projectsWithProgrammeStart = selectedCount - projectsWithoutProgrammeStart.length;
+        document.getElementById('spray-budget-project-context').textContent =
+            `${selectedCount} project${selectedCount === 1 ? '' : 's'} · ${formatBudgetNumber(data.selected_hectares)} ha`;
+        document.getElementById('spray-budget-coverage').textContent =
+            `This-week budget: ${data.budgeted_projects}/${selectedCount} · Programme start: ${projectsWithProgrammeStart}/${selectedCount}`;
+
+        if (projectsWithoutProgrammeStart.length) {
+            status.textContent =
+                `Cumulative actuals unavailable from programme start for ${projectsWithoutProgrammeStart.map(project => project.project_code).join(', ')}.`;
+            status.hidden = false;
+            status.classList.add('spray-budget-status-warning');
+        }
+        inlineStatus.textContent =
+            `${data.week.label} · This-week budget ${data.budgeted_projects}/${selectedCount} projects`;
+        renderSprayBudgetSummary();
+        renderSprayWeekBudgetProducts(data.products);
+        useProductsButton.disabled = !getSprayBudgetProducts(data).length;
+    } catch (error) {
+        if (requestId !== sprayBudgetRequestId) return;
+        status.textContent = error.message || 'Unable to load budget summary.';
+        status.hidden = false;
+        inlineStatus.textContent = status.textContent;
+        status.classList.add('spray-budget-status-error');
+        inlineStatus.classList.add('spray-budget-status-error');
+        renderSprayWeekBudgetProducts([], 'Unable to load this week’s budget.');
+        useProductsButton.disabled = true;
+        Swal.fire({ icon: 'error', title: 'Budget unavailable', text: status.textContent });
+    } finally {
+        if (requestId === sprayBudgetRequestId) refreshButton.disabled = false;
+    }
+}
+
+async function populateSprayProductsFromBudget() {
+    const productsToUse = getSprayBudgetProducts(sprayBudgetData);
+    if (!productsToUse.length) return;
+
+    if (sprayBudgetData.budgeted_projects < sprayBudgetData.selected_project_count) {
+        const coverageConfirmation = await Swal.fire({
+            icon: 'warning',
+            title: 'Budget coverage is partial',
+            text: `Only ${sprayBudgetData.budgeted_projects} of ${sprayBudgetData.selected_project_count} selected projects have budgeted products for this week. Continue with the available products?`,
+            showCancelButton: true,
+            confirmButtonText: 'Continue',
+            cancelButtonText: 'Cancel'
+        });
+        if (!coverageConfirmation.isConfirmed) return;
+    }
+
+    let targetMode = getMode();
+    let recommendationRateFactor = 1;
+    if (targetMode === 'per_100l') {
+        const totalHa = sprayBudgetData.selected_hectares;
+        let totalWater = 0;
+        let allProjectWaterAvailable = totalHa > 0;
+        document.querySelectorAll('#project_ids option:checked').forEach(option => {
+            const hectares = Number(option.dataset.ha) || 0;
+            const row = document.querySelector(
+                `#project-configs .project-row[data-project-id="${option.value}"]`
+            );
+            const enteredTotal = Number(row?.querySelector('.project-water-total')?.value) || 0;
+            const enteredRate = Number(row?.querySelector('.project-water-input')?.value) || 0;
+            const projectWater = enteredTotal > 0 ? enteredTotal : hectares * enteredRate;
+            if (hectares <= 0 || projectWater <= 0) {
+                allProjectWaterAvailable = false;
+            } else {
+                totalWater += projectWater;
+            }
+        });
+        const effectiveWaterPerHa = allProjectWaterAvailable ? totalWater / totalHa : 0;
+        if (effectiveWaterPerHa > 0) {
+            recommendationRateFactor = 100 / effectiveWaterPerHa;
+        } else {
+            const modeConfirmation = await Swal.fire({
+                icon: 'warning',
+                title: 'Water rate unavailable',
+                text: 'The current per 100 L mode cannot be converted because effective water per hectare is unavailable. Switch to direct per-hectare dosing to use the budget rates?',
+                showCancelButton: true,
+                confirmButtonText: 'Switch to per hectare',
+                cancelButtonText: 'Cancel'
+            });
+            if (!modeConfirmation.isConfirmed) return;
+            targetMode = 'per_ha_direct';
+        }
+    }
+
+    if (document.querySelectorAll('.product-card').length) {
+        const confirmation = await Swal.fire({
+            icon: 'question',
+            title: 'Replace current products?',
+            text: 'The current product lines will be replaced with this week’s budgeted products.',
+            showCancelButton: true,
+            confirmButtonText: 'Replace products',
+            cancelButtonText: 'Keep current products'
+        });
+        if (!confirmation.isConfirmed) return;
+    }
+
+    const selectedProjects = $('#project_ids').val() || [];
+    try {
+        await updateProducts(selectedProjects, true);
+    } catch (error) {
+        Swal.fire({
+            icon: 'error',
+            title: 'Unable to load products',
+            text: error.message || 'Refresh the product catalog and try again.'
+        });
+        return;
+    }
+    const missingProducts = productsToUse.filter(product =>
+        !Array.from(document.querySelectorAll('.product-select option'))
+            .some(option => option.value === String(product.stock_id))
+    );
+    if (missingProducts.length) {
+        Swal.fire({
+            icon: 'error',
+            title: 'Some budget products are unavailable',
+            text: missingProducts.map(product => product.product_description).join(', ')
+        });
+        return;
+    }
+
+    const targetDose = document.querySelector(`input[name="dose_mode"][value="${targetMode}"]`);
+    if (!targetDose) {
+        Swal.fire({
+            icon: 'error',
+            title: 'Unable to set dose mode',
+            text: 'The selected dose mode is not available.'
+        });
+        return;
+    }
+    targetDose.checked = true;
+    renderModeUI();
+    clearLines();
+    productsToUse.forEach(product => {
+        addLine();
+        const card = document.querySelector('#lines .product-card:last-child');
+        const select = card.querySelector('.product-select');
+        select.value = String(product.stock_id);
+        $(select).trigger('change');
+        const rateInput = card.querySelector('.qty-input');
+        rateInput.value = (Number(product.recommendation_rate) * recommendationRateFactor).toFixed(2);
+        rateInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    updateSubmitAvailability();
+    sprayBudgetModal.hidden = true;
+}
+
+if (sprayBudgetModal) {
+    document.getElementById('spray-budget-button').addEventListener('click', async () => {
+        sprayBudgetModal.hidden = false;
+        await loadSprayBudgetSummary();
+    });
+    document.getElementById('spray-budget-close').addEventListener('click', () => {
+        sprayBudgetModal.hidden = true;
+    });
+    document.getElementById('spray-budget-refresh').addEventListener('click', loadSprayBudgetSummary);
+    sprayBudgetModal.addEventListener('click', event => {
+        if (event.target === sprayBudgetModal) sprayBudgetModal.hidden = true;
+    });
+    document.getElementById('spray_date').addEventListener('change', loadSprayBudgetSummary);
+    $('#project_ids').on('change.sprayBudget', loadSprayBudgetSummary);
+    document.getElementById('spray-budget-use-products').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+            await loadSprayBudgetSummary();
+            if (sprayBudgetData) await populateSprayProductsFromBudget();
+        } finally {
+            button.disabled = !sprayBudgetData || !getSprayBudgetProducts(sprayBudgetData).length;
+        }
+    });
+}
 

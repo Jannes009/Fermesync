@@ -26,8 +26,9 @@
     }
 
     .with-fixed-taskbar {
-        width: 100%;
-        max-width: 100vw;
+        width: auto;
+        max-width: none;
+        min-width: 0;
         box-sizing: border-box;
         overflow-x: hidden;
     }
@@ -75,9 +76,16 @@
     input,
     select {
         width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
         padding: 8px;
         border: 1px solid var(--line);
         border-radius: 8px;
+    }
+
+    .grid-2 > *,
+    .project-select-grid > * {
+        min-width: 0;
     }
 
     .select2-container {
@@ -1020,6 +1028,12 @@
             transform: translateX(-50%);
         }
     }
+    @media (min-width: 1025px) {
+        .context-sheet {
+            left: calc(248px + (100vw - 248px) / 2);
+            width: min(calc(100vw - 248px - 2rem), 1200px);
+        }
+    }
 </style>
 
 <div class="page-wrap">
@@ -1030,7 +1044,9 @@
             <div>
                 <h2 style="margin:0;">Create Spray Recommendation</h2>
             </div>
-            <button type="button" class="btn ghost" id="spray-data-button">Data</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+                <button type="button" class="btn ghost" id="spray-data-button">Data</button>
+            </div>
         </div>
 
         <form id="spray-form" novalidate>
@@ -1140,6 +1156,31 @@
 
             <hr style="margin:18px 0">
 
+            {% if can_view_budget %}
+            <section class="spray-week-budget-section" aria-labelledby="spray-week-budget-title">
+                <div class="spray-week-budget-header">
+                    <div>
+                        <h3 id="spray-week-budget-title">Budget for selected week</h3>
+                        <p id="spray-budget-inline-status" role="status" aria-live="polite">
+                            Select a date and project to view this week’s budget.
+                        </p>
+                    </div>
+                    <div class="spray-week-budget-actions">
+                        <button type="button" class="btn" id="spray-budget-use-products" disabled>Use This Week&apos;s Budget</button>
+                        <button type="button" class="btn ghost" id="spray-budget-button">View Budget Overview</button>
+                    </div>
+                </div>
+                <table class="spray-week-budget-table">
+                    <thead>
+                        <tr><th scope="col">Product</th><th scope="col">Qty</th></tr>
+                    </thead>
+                    <tbody id="spray-budget-week-products">
+                        <tr><td colspan="2">Select a date and project to view this week’s budget.</td></tr>
+                    </tbody>
+                </table>
+            </section>
+            {% endif %}
+
             <!-- PRODUCTS -->
             <div class="section-title">Products</div>
 
@@ -1201,6 +1242,43 @@
                 <p class="spray-data-note">Cached data is refreshed when the page is opened every seven days.</p>
             </div>
         </div>
+
+        {% if can_view_budget %}
+        <div id="spray-budget-modal" class="spray-budget-modal" hidden>
+            <section class="spray-budget-dialog" role="dialog" aria-modal="true" aria-labelledby="spray-budget-title">
+                <header class="spray-budget-header">
+                    <div>
+                        <h3 id="spray-budget-title">Budget Overview</h3>
+                        <p id="spray-budget-week" class="spray-budget-muted">Select a date and project to view budget details.</p>
+                        <div class="spray-budget-context">
+                            <span id="spray-budget-project-context"></span>
+                            <span id="spray-budget-coverage"></span>
+                            <span>Actuals: Chemicals &amp; Fertiliser transactions</span>
+                        </div>
+                    </div>
+                    <button type="button" class="icon-btn" id="spray-budget-close" title="Close" aria-label="Close budget summary">&times;</button>
+                </header>
+                <p id="spray-budget-status" class="spray-budget-muted" role="status" aria-live="polite"></p>
+                <div class="spray-budget-summary" id="spray-budget-summary"></div>
+                <div class="spray-budget-table-wrap">
+                    <table class="spray-budget-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Product Type / Product</th>
+                                <th scope="col">This Week</th>
+                                <th scope="col">Budget to Date</th>
+                                <th scope="col" title="Actual Chemicals and Fertiliser transactions">Actual to Date</th>
+                            </tr>
+                        </thead>
+                        <tbody id="spray-budget-rows"></tbody>
+                    </table>
+                </div>
+                <footer class="spray-budget-footer">
+                    <button type="button" class="btn ghost" id="spray-budget-refresh">Refresh</button>
+                </footer>
+            </section>
+        </div>
+        {% endif %}
 
         <aside id="context-sheet" class="context-sheet" aria-label="History and context">
             <button type="button" id="context-handle" class="context-handle" aria-expanded="false" aria-controls="context-body">
@@ -1287,6 +1365,68 @@
     .spray-data-row span, .spray-data-status, .spray-data-note { color: #64748b; font-size: .88rem; }
     .spray-data-status { margin: 0 0 .35rem; }
     .spray-data-note { margin: .9rem 0 0; }
+    .spray-budget-modal[hidden] { display: none; }
+    .spray-budget-modal { position: fixed; inset: 0; z-index: 1300; display: grid; place-items: center; padding: 1rem; background: rgba(15, 23, 42, .48); }
+    .spray-budget-dialog { display: flex; flex-direction: column; width: min(72rem, calc(100vw - 2rem)); max-height: 92vh; min-height: 18rem; overflow: hidden; box-sizing: border-box; padding: 1.1rem 1.25rem .9rem; border-radius: 14px; background: var(--container-bg, #fff); box-shadow: 0 20px 55px rgba(15, 23, 42, .28); }
+    .spray-budget-header, .spray-budget-footer { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-shrink: 0; }
+    .spray-budget-header { border-bottom: 1px solid var(--line); padding-bottom: .75rem; }
+    .spray-budget-header h3 { margin: 0; font-size: 1.15rem; }
+    .spray-budget-header p { margin: .2rem 0 0; }
+    .spray-budget-context { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin-top: .3rem; color: var(--muted); font-size: .8rem; }
+    .spray-budget-context span:empty { display: none; }
+    .spray-budget-muted { color: var(--muted); font-size: .84rem; }
+    .spray-budget-status-error { color: #b91c1c; }
+    .spray-budget-status-warning { color: #92400e; }
+    .spray-budget-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: .25rem 0 .6rem; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); flex-shrink: 0; }
+    .spray-budget-stat { min-width: 0; padding: .55rem .8rem; }
+    .spray-budget-stat + .spray-budget-stat { border-left: 1px solid var(--line); }
+    .spray-budget-stat span { display: block; color: var(--muted); font-size: .75rem; }
+    .spray-budget-stat strong { display: block; margin-top: .15rem; color: #0f172a; font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+    .spray-budget-stat small { display: block; margin-top: .1rem; color: var(--muted); font-size: .72rem; }
+    .spray-budget-table-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; border-top: 1px solid var(--line); }
+    .spray-budget-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .84rem; }
+    .spray-budget-table tr[hidden] { display: none; }
+    .spray-budget-table th, .spray-budget-table td { padding: .6rem .65rem; border-bottom: 1px solid #edf0f3; text-align: right; vertical-align: top; white-space: nowrap; }
+    .spray-budget-table th:first-child, .spray-budget-table td:first-child { width: 46%; text-align: left; white-space: normal; }
+    .spray-budget-table thead { position: sticky; top: 0; z-index: 1; background: var(--container-bg, #fff); color: var(--muted); font-size: .75rem; }
+    .spray-budget-table tbody tr:last-child td { border-bottom: 0; }
+    .spray-budget-product-name { display: block; color: #0f172a; font-weight: 600; }
+    .spray-budget-group-row td { background: #f8fafc; color: #334155; font-weight: 700; }
+    .spray-budget-group-toggle { display: inline-flex; align-items: center; gap: .5rem; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .spray-budget-group-icon { display: inline-grid; place-items: center; width: 1.15rem; height: 1.15rem; color: var(--muted); font-size: .95rem; line-height: 1; }
+    .spray-budget-empty { padding: 1.5rem !important; color: var(--muted); text-align: center !important; white-space: normal !important; }
+    .spray-budget-footer { justify-content: flex-end; padding-top: .75rem; border-top: 1px solid var(--line); }
+    .spray-week-budget-section { margin: 1rem 0; padding: 1rem; border: 1px solid #bfdbfe; border-radius: 12px; background: #eff6ff; }
+    .spray-week-budget-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    .spray-week-budget-section h3 { margin: 0; color: #1e3a8a; font-size: 1rem; }
+    .spray-week-budget-section p { margin: .25rem 0 0; color: #475569; font-size: .88rem; }
+    .spray-week-budget-actions { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; flex-wrap: wrap; }
+    .spray-week-budget-table { width: 100%; margin-top: .65rem; border-collapse: collapse; font-size: .86rem; }
+    .spray-week-budget-table th, .spray-week-budget-table td { padding: .45rem .55rem; border-top: 1px solid #dbeafe; text-align: left; }
+    .spray-week-budget-table th { color: #475569; font-size: .75rem; font-weight: 600; }
+    .spray-week-budget-table th:last-child, .spray-week-budget-table td:last-child { width: 9rem; text-align: right; white-space: nowrap; }
+    .spray-week-budget-empty { color: #64748b; text-align: center !important; }
+    @media (max-width: 700px) {
+        .spray-budget-modal { padding: .5rem; }
+        .spray-budget-dialog { width: calc(100vw - 1rem); max-height: 96vh; min-height: 0; padding: .8rem; }
+        .spray-budget-context { display: grid; gap: .15rem; }
+        .spray-budget-stat { padding: .45rem .55rem; }
+        .spray-budget-table { table-layout: auto; }
+        .spray-budget-table thead { display: none; }
+        .spray-budget-table tbody, .spray-budget-table tr { display: block; width: 100%; }
+        .spray-budget-table .spray-budget-product-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem .75rem; padding: .55rem 0; }
+        .spray-budget-table .spray-budget-product-row td { padding: .15rem .25rem; border: 0; white-space: normal; }
+        .spray-budget-table .spray-budget-product-row td:first-child { grid-column: 1 / -1; width: auto; }
+        .spray-budget-table .spray-budget-product-row td:not(:first-child)::before { content: attr(data-label); display: block; color: var(--muted); font-size: .7rem; text-align: left; }
+        .spray-budget-table .spray-budget-product-row td:not(:first-child) { text-align: right; }
+        .spray-budget-table .spray-budget-group-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem .75rem; padding: .45rem 0; }
+        .spray-budget-table .spray-budget-group-row td { padding: .15rem .25rem; border: 0; white-space: normal; }
+        .spray-budget-table .spray-budget-group-row td:first-child { grid-column: 1 / -1; width: auto; }
+        .spray-budget-table .spray-budget-group-row td:not(:first-child)::before { content: attr(data-label); display: block; color: var(--muted); font-size: .7rem; text-align: left; }
+        .spray-budget-table .spray-budget-group-row td:not(:first-child) { text-align: right; }
+        .spray-week-budget-header, .spray-week-budget-actions { width: 100%; }
+        .spray-week-budget-actions .btn { flex: 1 1 auto; }
+    }
 </style>
 <script
   src="{{ url_for('agri.static',

@@ -1,7 +1,16 @@
 from flask import render_template, request, redirect, url_for, jsonify, abort
 from flask_login import login_required, current_user
 from Core.auth import create_db_connection
+from Agri.budgeting_utils import (
+    budget_line_total_cost,
+    budget_week_periods,
+    calculate_week_start,
+    effective_budget_hectares,
+    expense_value_from_transaction_sign,
+    format_iso_week_label,
+)
 from . import agri_bp
+from .budgeting_common import _has_budget_permission
 from datetime import datetime, timedelta
 from decimal import Decimal
 import math
@@ -24,8 +33,377 @@ def create_spray_recommendation():
         abort(403)
 
     return render_template(
-        "spray_recommendation.html"
+        "spray_recommendation.html",
+        can_view_budget=_has_budget_permission(
+            "BUDGET_VIEW", "BUDGET_CREATE", "BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"
+        ),
     )
+
+
+@agri_bp.route("/spray-recommendation/budget-summary", methods=["GET"])
+@login_required
+def spray_recommendation_budget_summary():
+    if "SPRAY_REC_CREATE" not in current_user.permissions:
+        abort(403)
+    if not _has_budget_permission(
+        "BUDGET_VIEW", "BUDGET_CREATE", "BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"
+    ):
+        abort(403)
+
+    date_value = request.args.get("date", "")
+    try:
+        selected_date = datetime.strptime(date_value, "%Y-%m-%d").date()
+    except ValueError:
+        return jsonify({"success": False, "message": "A valid spray date is required."}), 400
+
+    project_values = request.args.getlist("project_ids")
+    try:
+        project_ids = list(dict.fromkeys(int(value) for value in project_values))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "Project IDs must be whole numbers."}), 400
+    if not project_ids or any(project_id <= 0 for project_id in project_ids):
+        return jsonify({"success": False, "message": "Select at least one valid project."}), 400
+    if len(project_ids) > 50:
+        return jsonify({"success": False, "message": "Select no more than 50 projects."}), 400
+
+    project_groups = list(current_user.projects or [])
+    warehouse_ids = list(current_user.warehouses or [])
+    if not project_groups or not warehouse_ids:
+        abort(404)
+
+    conn = create_db_connection()
+    cursor = conn.cursor()
+    try:
+        project_placeholders = ",".join("?" for _ in project_ids)
+        group_placeholders = ",".join("?" for _ in project_groups)
+        warehouse_placeholders = ",".join("?" for _ in warehouse_ids)
+        cursor.execute(
+            f"""
+            SELECT DISTINCT PRJ.ProjectLink, PRJ.ProjectCode, PA.ProjAttrCropId,
+                   PA.ProjAttrHa AS ProjectHa, PA.ProjAttrPlantDate,
+                   B.IdProjectBudget, B.PBBudgetHa, B.PBPlantingDate
+            FROM cmn._uvProject PRJ
+            JOIN agr.ProjectAttributes PA ON PA.ProjAttrProjectId = PRJ.ProjectLink
+            LEFT JOIN agr.ProjectBudgets B ON B.PBProjectId = PRJ.ProjectLink
+            WHERE PRJ.ProjectLink IN ({project_placeholders})
+              AND PRJ.MainProjectLink IN ({group_placeholders})
+              AND PA.ProjAttrWhseId IN ({warehouse_placeholders})
+              AND PA.ProjAttrIsActive = 1
+            """,
+            [*project_ids, *project_groups, *warehouse_ids],
+        )
+        project_rows = cursor.fetchall()
+        if len({row.ProjectLink for row in project_rows}) != len(project_ids):
+            abort(404)
+
+        budgets_by_project = {
+            row.ProjectLink: {
+                "project_code": row.ProjectCode or str(row.ProjectLink),
+                "crop_id": row.ProjAttrCropId,
+                "project_hectares": float(row.ProjectHa or 0),
+                "budget_id": row.IdProjectBudget,
+                "budget_hectares": effective_budget_hectares(row.PBBudgetHa, row.ProjectHa),
+                "planting_date": row.PBPlantingDate or row.ProjAttrPlantDate,
+            }
+            for row in project_rows
+        }
+        selected_hectares = sum(
+            project["project_hectares"] for project in budgets_by_project.values()
+        )
+        budget_ids = [
+            project["budget_id"]
+            for project in budgets_by_project.values()
+            if project["budget_id"] is not None
+        ]
+        budget_lines_by_id = {budget_id: [] for budget_id in budget_ids}
+        if budget_ids:
+            budget_placeholders = ",".join("?" for _ in budget_ids)
+            cursor.execute(
+                f"""
+                SELECT L.PBLinProjectBudgetId, L.PBLinRelationalWeek, L.PBLinWeekStartDate,
+                       L.PBLinStockId, L.PBLinQuantityPerHa, L.PBLinBudgetUnitPrice,
+                       SI.StockCode, SI.StockDescription, UOM.cUnitCode AS StockingUnitCode
+                FROM agr.ProjectBudgetLines L
+                LEFT JOIN cmn._uvStockItems SI ON SI.StockLink = L.PBLinStockId
+                LEFT JOIN agr.ChemStock CS ON CS.ChemStockLink = L.PBLinStockId
+                LEFT JOIN cmn._uvUOM UOM ON UOM.idUnits = CS.ChemStockStockingUnitId
+                WHERE L.PBLinProjectBudgetId IN ({budget_placeholders})
+                ORDER BY L.PBLinRelationalWeek, SI.StockDescription
+                """,
+                budget_ids,
+            )
+            for line in cursor.fetchall():
+                budget_lines_by_id[line.PBLinProjectBudgetId].append(line)
+
+        week_start = selected_date - timedelta(days=selected_date.weekday())
+        week_end = week_start + timedelta(days=7)
+        project_periods = {}
+        actual_ranges = []
+        product_data = {}
+
+        def get_product(stock_id, code, description, unit, product_types_for_crop):
+            product = product_data.get(stock_id)
+            if product is None:
+                product = {
+                    "stock_id": stock_id,
+                    "product_code": code or "",
+                    "product_description": description or f"Stock {stock_id}",
+                    "stocking_unit_code": unit or "",
+                    "product_type": "Unclassified",
+                    "budget_quantity": 0.0,
+                    "budget_cost": 0.0,
+                    "cumulative_budget_quantity": 0.0,
+                    "cumulative_budget_cost": 0.0,
+                    "actual_quantity": 0.0,
+                    "actual_cost": 0.0,
+                    "weekly_actual_quantity": 0.0,
+                    "weekly_actual_cost": 0.0,
+                    "budgeted_this_week": False,
+                    "has_cumulative_budget_line": False,
+                    "_product_types": set(),
+                }
+                product_data[stock_id] = product
+            if not product["product_code"] and code:
+                product["product_code"] = code
+            if not product["stocking_unit_code"] and unit:
+                product["stocking_unit_code"] = unit
+            if product["product_description"] == f"Stock {stock_id}" and description:
+                product["product_description"] = description
+            product["_product_types"].update(product_types_for_crop or {"Unclassified"})
+            return product
+
+        crop_ids = list({
+            project["crop_id"]
+            for project in budgets_by_project.values()
+            if project["crop_id"] is not None
+        })
+        product_types = {}
+        if crop_ids:
+            crop_placeholders = ",".join("?" for _ in crop_ids)
+            cursor.execute(
+                f"""
+                SELECT CSC.StkCrpCropId, CS.ChemStockLink, CSC.StkCrpType
+                FROM agr.ChemStockCrop CSC
+                JOIN agr.ChemStock CS ON CS.IdChemStock = CSC.StkCrpChemStockId
+                WHERE CSC.StkCrpCropId IN ({crop_placeholders})
+                """,
+                crop_ids,
+            )
+            for row in cursor.fetchall():
+                product_types.setdefault((row.StkCrpCropId, row.ChemStockLink), set()).add(
+                    row.StkCrpType or "Unclassified"
+                )
+
+        for project_id, project in budgets_by_project.items():
+            budget_id = project["budget_id"]
+            budget_lines = budget_lines_by_id.get(budget_id, [])
+            stored_week_starts = {}
+            for line in budget_lines:
+                if line.PBLinRelationalWeek is not None and line.PBLinWeekStartDate is not None:
+                    stored_week_starts.setdefault(
+                        int(line.PBLinRelationalWeek), line.PBLinWeekStartDate
+                    )
+            periods = budget_week_periods(stored_week_starts)
+            periods_by_week = {period["relational_week"]: period for period in periods}
+            target_period = next(
+                (
+                    period for period in periods
+                    if period["week_start"] <= selected_date < period["next_week_start"]
+                ),
+                None,
+            )
+            has_week_budget_lines = False
+            programme_start = calculate_week_start(project["planting_date"], 0)
+            if programme_start is None and periods:
+                programme_start = periods[0]["week_start"]
+            project_periods[project_id] = {
+                "target_period": target_period,
+                "has_budget_for_week": False,
+                "programme_start": programme_start,
+            }
+            if programme_start is not None:
+                actual_ranges.append((project_id, programme_start.isoformat()))
+
+            for line in budget_lines:
+                if line.PBLinStockId is None or line.PBLinRelationalWeek is None:
+                    continue
+                period = periods_by_week.get(int(line.PBLinRelationalWeek))
+                if period is None:
+                    continue
+                stock_id = line.PBLinStockId
+                is_this_week = (
+                    target_period is not None
+                    and period["relational_week"] == target_period["relational_week"]
+                )
+                is_to_date = period["week_start"] < week_end
+                if not is_this_week and not is_to_date:
+                    continue
+                quantity_per_ha = float(line.PBLinQuantityPerHa or 0)
+                unit_price = float(line.PBLinBudgetUnitPrice or 0)
+                line_quantity = quantity_per_ha * project["budget_hectares"]
+                line_cost = budget_line_total_cost(quantity_per_ha, project["budget_hectares"], unit_price)
+                product = get_product(
+                    stock_id,
+                    line.StockCode,
+                    line.StockDescription,
+                    line.StockingUnitCode,
+                    product_types.get((project["crop_id"], stock_id), {"Unclassified"}),
+                )
+                if is_to_date:
+                    product["has_cumulative_budget_line"] = True
+                    product["cumulative_budget_quantity"] += line_quantity
+                    product["cumulative_budget_cost"] += line_cost
+                if is_this_week:
+                    has_week_budget_lines = True
+                    product["budget_quantity"] += line_quantity
+                    product["budget_cost"] += line_cost
+                    product["budgeted_this_week"] = True
+            project_periods[project_id]["has_budget_for_week"] = has_week_budget_lines
+            project_periods[project_id]["has_budget"] = budget_id is not None
+
+        if project_ids:
+            cursor.execute(
+                f"""
+                SELECT TX.ProjectLink, TX.StockLink,
+                       MAX(TX.StockCode) AS StockCode,
+                       MAX(TX.Description_1) AS StockDescription,
+                       MAX(UOM.cUnitCode) AS StockingUnitCode,
+                       SUM(TX.Qty) AS ActualQuantity,
+                       SUM(TX.TotalCost) AS ActualCost
+                FROM cmn._uvStockTransactions TX
+                LEFT JOIN agr.ChemStock CS ON CS.ChemStockLink = TX.StockLink
+                LEFT JOIN cmn._uvUOM UOM ON UOM.idUnits = CS.ChemStockStockingUnitId
+                WHERE TX.ProjectLink IN ({project_placeholders})
+                  AND TX.TxDate >= ? AND TX.TxDate < ?
+                  AND TX.GroupName IN (?, ?)
+                GROUP BY TX.ProjectLink, TX.StockLink
+                """,
+                [*project_ids, week_start.isoformat(), week_end.isoformat(), "Chemicals", "Fertiliser"],
+            )
+            for row in cursor.fetchall():
+                if row.StockLink is None:
+                    continue
+                project = budgets_by_project[row.ProjectLink]
+                product = get_product(
+                    row.StockLink,
+                    row.StockCode,
+                    row.StockDescription,
+                    row.StockingUnitCode,
+                    product_types.get((project["crop_id"], row.StockLink), {"Unclassified"}),
+                )
+                product["weekly_actual_quantity"] += expense_value_from_transaction_sign(row.ActualQuantity)
+                product["weekly_actual_cost"] += expense_value_from_transaction_sign(row.ActualCost)
+
+        if actual_ranges:
+            values_sql = ", ".join("(CAST(? AS int), CAST(? AS date))" for _ in actual_ranges)
+            range_params = [value for actual_range in actual_ranges for value in actual_range]
+            cursor.execute(
+                f"""
+                WITH ProgrammeStarts (ProjectId, StartDate) AS (
+                    SELECT RangeData.ProjectId, RangeData.StartDate
+                    FROM (VALUES {values_sql}) AS RangeData(
+                        ProjectId, StartDate
+                    )
+                )
+                SELECT PS.ProjectId, TX.StockLink,
+                       MAX(TX.StockCode) AS StockCode,
+                       MAX(TX.Description_1) AS StockDescription,
+                       MAX(UOM.cUnitCode) AS StockingUnitCode,
+                       SUM(TX.Qty) AS ActualQuantity,
+                       SUM(TX.TotalCost) AS ActualCost
+                FROM ProgrammeStarts PS
+                JOIN cmn._uvStockTransactions TX
+                  ON TX.ProjectLink = PS.ProjectId
+                 AND TX.TxDate >= PS.StartDate
+                 AND TX.TxDate < ?
+                LEFT JOIN agr.ChemStock CS ON CS.ChemStockLink = TX.StockLink
+                LEFT JOIN cmn._uvUOM UOM ON UOM.idUnits = CS.ChemStockStockingUnitId
+                WHERE TX.GroupName IN (?, ?)
+                GROUP BY PS.ProjectId, TX.StockLink
+                """,
+                [*range_params, week_end.isoformat(), "Chemicals", "Fertiliser"],
+            )
+            for row in cursor.fetchall():
+                if row.StockLink is None:
+                    continue
+                project = budgets_by_project[row.ProjectId]
+                stock_id = row.StockLink
+                product = get_product(
+                    stock_id,
+                    row.StockCode,
+                    row.StockDescription,
+                    row.StockingUnitCode,
+                    product_types.get((project["crop_id"], stock_id), {"Unclassified"}),
+                )
+                product["actual_quantity"] += expense_value_from_transaction_sign(
+                    row.ActualQuantity
+                )
+                product["actual_cost"] += expense_value_from_transaction_sign(row.ActualCost)
+
+        products = []
+        for product in product_data.values():
+            product_types_for_stock = product.pop("_product_types")
+            product["product_type"] = (
+                next(iter(product_types_for_stock))
+                if len(product_types_for_stock) == 1
+                else "Multiple types"
+            )
+            product["recommendation_rate"] = (
+                product["budget_quantity"] / selected_hectares
+                if selected_hectares
+                else 0.0
+            )
+            products.append(product)
+        products.sort(key=lambda product: product["product_description"].lower())
+
+        budgeted_projects = sum(
+            1 for project_id in project_ids
+            if project_periods[project_id]["has_budget_for_week"]
+        )
+        projects_without_programme_start = [
+            budgets_by_project[project_id]["project_code"]
+            for project_id in project_ids
+            if project_periods[project_id]["programme_start"] is None
+        ]
+        return jsonify({
+            "success": True,
+            "week": {
+                "label": format_iso_week_label(selected_date),
+                "start": week_start.isoformat(),
+                "end": (week_end - timedelta(days=1)).isoformat(),
+            },
+            "projects": [
+                {
+                    "project_id": project_id,
+                    "project_code": budgets_by_project[project_id]["project_code"],
+                    "has_budget": budgets_by_project[project_id]["budget_id"] is not None,
+                    "has_budget_for_week": project_periods[project_id]["has_budget_for_week"],
+                    "has_programme_start": project_periods[project_id]["programme_start"] is not None,
+                }
+                for project_id in project_ids
+            ],
+            "selected_hectares": selected_hectares,
+            "selected_project_count": len(project_ids),
+            "budgeted_projects": budgeted_projects,
+            "projects_with_budget": sum(
+                1 for project_id in project_ids
+                if budgets_by_project[project_id]["budget_id"] is not None
+            ),
+            "projects_without_programme_start": projects_without_programme_start,
+            "products": products,
+            "totals": {
+                "budget_cost": sum(product["budget_cost"] for product in products),
+                "cumulative_budget_cost": sum(
+                    product["cumulative_budget_cost"] for product in products
+                ),
+                "actual_cost": sum(product["actual_cost"] for product in products),
+                "weekly_actual_cost": sum(
+                    product["weekly_actual_cost"] for product in products
+                ),
+            },
+        })
+    finally:
+        conn.close()
 
 @agri_bp.route("/spray-recommendation/methods/<int:project_id>", methods=["GET"])
 @login_required
