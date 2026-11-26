@@ -240,11 +240,13 @@ def inventory_qty_stock_list_pdf():
                 product["quantities"][warehouse_id] = {
                     "quantity": quantity,
                     "unit_key": unit_key,
+                    "unit_code": row.StockingUnitCode or "",
                 }
             else:
                 warehouse_quantity["quantity"] += quantity
                 if warehouse_quantity["unit_key"] != unit_key:
                     warehouse_quantity["unit_key"] = None
+                    warehouse_quantity["unit_code"] = ""
 
         products = []
         for stock_link, product in products_by_stock.items():
@@ -267,14 +269,24 @@ def inventory_qty_stock_list_pdf():
                 if not has_mixed_units and len(unit_keys) <= 1
                 else None
             )
+            total_unit = next(
+                (quantity["unit_code"] for quantity in selected_quantities
+                 if quantity is not None and quantity["unit_code"]),
+                "",
+            )
+            total_display = f"{total} {total_unit}" if total is not None and total_unit else total
             products.append({
                 "stock_id": stock_link,
                 "description": product["description"],
                 "quantities": [
-                    format_qty(quantity["quantity"]) if quantity is not None else None
+                    (
+                        f"{format_qty(quantity['quantity'])} {quantity['unit_code']}".rstrip()
+                        if quantity is not None
+                        else None
+                    )
                     for quantity in selected_quantities
                 ],
-                "total": total,
+                "total": total_display,
             })
         products.sort(key=lambda product: (product["description"].casefold(), product["stock_id"]))
         warehouse_sections = []
@@ -283,7 +295,10 @@ def inventory_qty_stock_list_pdf():
             warehouse_products = [
                 {
                     "description": product["description"],
-                    "quantity": format_qty(product["quantities"][warehouse_id]["quantity"]),
+                    "quantity": (
+                        f"{format_qty(product['quantities'][warehouse_id]['quantity'])} "
+                        f"{product['quantities'][warehouse_id]['unit_code']}"
+                    ).rstrip(),
                 }
                 for product in products_by_stock.values()
                 if warehouse_id in product["quantities"]

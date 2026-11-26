@@ -203,9 +203,10 @@
     return data;
   }
 
-  async function loadFilters() {
+  async function loadFilters({ useCurrentFilters = true } = {}) {
     try {
-      const data = await getJson("/reports/api/chemical-analysis/filters", filterParams());
+      const params = useCurrentFilters ? filterParams() : new URLSearchParams();
+      const data = await getJson("/reports/api/chemical-analysis/filters", params);
       if (!data.success) throw new Error(data.message);
       if (!globalFilters.start_date && data.period.start) {
         document.getElementById("startDate").value = data.period.start;
@@ -1608,8 +1609,17 @@
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.message || "Refresh failed");
       showRefreshStatus(data.refresh);
-      window.Swal ? Swal.fire({ icon:"success", title:"Data refreshed", text:data.message, timer:1800, showConfirmButton:false }) : alert(data.message);
+      clearTimeout(filterRefreshTimer);
+      readFilterSelections();
+      const filtersLoaded = await loadFilters({ useCurrentFilters: false });
       await refreshAll();
+      if (filtersLoaded) {
+        window.Swal ? Swal.fire({ icon:"success", title:"Data refreshed", text:data.message, timer:1800, showConfirmButton:false }) : alert(data.message);
+      } else {
+        const message = "Data refreshed, but the filter options could not be refreshed.";
+        document.getElementById("refreshStatus").textContent = message;
+        window.Swal ? Swal.fire({ icon:"warning", title:"Filters not refreshed", text:message }) : alert(message);
+      }
     } catch (error) {
       document.getElementById("refreshStatus").textContent = "Refresh failed: " + error.message;
       window.Swal ? Swal.fire({ icon:"error", title:"Refresh failed", text:error.message }) : alert(error.message);

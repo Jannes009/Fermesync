@@ -812,6 +812,7 @@ async function runStockListPdfAction(action) {
     stockListActionInProgress = true;
     const actionToken = ++stockListActionToken;
     const actionButtons = Array.from(document.querySelectorAll(".stock-list-ready-actions button"));
+    setStockListReadyFeedback("");
     actionButtons.forEach(button => { button.disabled = true; });
     try {
         let feedback = "";
