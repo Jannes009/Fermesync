@@ -100,10 +100,12 @@ def execution_instruction_pdf(execution_id):
         
         # Fetch projects for this spray
         cur.execute("""
-            SELECT p.ProjectCode, sp.SprayPHa, sp.SprayPWaterPerHa, sp.SprayPPlantDate, sp.SprayPAgriculturist, sp.SprayPProjectManager, v.VarietyCode, sp.SprayPBlockNo
+            SELECT p.ProjectCode, sp.SprayPHa, sp.SprayPWaterPerHa, BS.BSPlantDate,
+                   BS.BSAgriculturist, BS.BSProjectManager, v.VarietyCode, BS.BSBlockNo
             FROM agr.SprayProjects sp
-            JOIN cmn._uvProject p ON p.ProjectLink = sp.SprayPProjectId
-            LEFT JOIN agr.Variety v ON v.IdVariety = sp.SprayPVarietyId
+            JOIN agr.BlockSeasons BS ON BS.IdBlockSeason = sp.SprayPBlockSeasonId
+            JOIN cmn._uvProject p ON p.ProjectLink = BS.BSProjectId
+            LEFT JOIN agr.Variety v ON v.IdVariety = BS.BSVarietyId
             WHERE sp.SprayPSprayId = ?
         """, spray_id)
 
@@ -111,7 +113,7 @@ def execution_instruction_pdf(execution_id):
         # Use crop from SprayHeader (SprayHCropCode) instead of project-level crop
         header_crop_code = spray.SprayHCropCode if hasattr(spray, 'SprayHCropCode') else None
         project_list = [
-            {"code": r.ProjectCode, "ha": float(r.SprayPHa or 0), "water_per_ha": float(r.SprayPWaterPerHa or 0), "plant_date": str(r.SprayPPlantDate) if r.SprayPPlantDate else None, "agriculturist": r.SprayPAgriculturist, "project_manager": r.SprayPProjectManager, "crop": header_crop_code, "variety": r.VarietyCode, "block_no": r.SprayPBlockNo}
+            {"code": r.ProjectCode, "ha": float(r.SprayPHa or 0), "water_per_ha": float(r.SprayPWaterPerHa or 0), "plant_date": str(r.BSPlantDate) if r.BSPlantDate else None, "agriculturist": r.BSAgriculturist, "project_manager": r.BSProjectManager, "crop": header_crop_code, "variety": r.VarietyCode, "block_no": r.BSBlockNo}
             for r in projects
         ]
         all_projects.extend(project_list)

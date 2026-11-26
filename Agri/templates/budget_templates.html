@@ -30,7 +30,7 @@
   <div class="page-heading">
     <div>
       <h1>Budgets</h1>
-      <div class="muted">Reusable templates and project allocations</div>
+      <div class="muted">Reusable templates and production BlockSeason allocations</div>
     </div>
     {% if active_tab == 'templates' and can_create_template %}
     <a class="btn btn-primary" href="{{ url_for('agri.create_budget_template') }}">Create template</a>
@@ -42,7 +42,7 @@
     <a class="tab {{ 'active' if active_tab == 'templates' else '' }}" href="{{ url_for('agri.budgets_overview', tab='templates') }}" aria-current="{{ 'page' if active_tab == 'templates' else 'false' }}">Budget Templates</a>
     {% endif %}
     {% if can_view_projects %}
-    <a class="tab {{ 'active' if active_tab == 'projects' else '' }}" href="{{ url_for('agri.budgets_overview', tab='projects') }}" aria-current="{{ 'page' if active_tab == 'projects' else 'false' }}">Project Budgets</a>
+    <a class="tab {{ 'active' if active_tab == 'projects' else '' }}" href="{{ url_for('agri.budgets_overview', tab='projects') }}" aria-current="{{ 'page' if active_tab == 'projects' else 'false' }}">BlockSeason Budgets</a>
     {% endif %}
   </nav>
 
@@ -78,25 +78,25 @@
   {% endif %}
 
   {% if can_view_projects %}
-  <section class="panel {{ 'active' if active_tab == 'projects' else '' }}" aria-label="Project budgets">
+  <section class="panel {{ 'active' if active_tab == 'projects' else '' }}" aria-label="BlockSeason budgets">
     <div class="table-scroll">
       <table>
-        <thead><tr><th>Project</th><th>Crop</th><th>Planting</th><th>Actual Project Ha</th><th>Budgeted Ha</th><th>Template</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Evolution project</th><th>Production season</th><th>Crop</th><th>Planting</th><th>Block Ha</th><th>Budgeted Ha</th><th>Template</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>
           {% for budget in budgets %}
           <tr>
-            <td>{{ budget.project_name }}</td><td>{{ budget.crop }}</td><td>{{ budget.planting_date }}</td>
+            <td>{{ budget.project_name }}</td><td>{{ budget.season_year }}/{{ budget.season_year + 1 }}</td><td>{{ budget.crop }}</td><td>{{ budget.planting_date }}</td>
             <td>{{ '%.2f'|format(budget.project_ha) }}</td><td>{{ '%.2f'|format(budget.budget_ha) if budget.budget_ha is not none else '-' }}</td>
             <td>{{ budget.template }}</td><td>{{ 'R %.2f'|format(budget.total_budget) if budget.id else '-' }}</td><td>{{ budget.status }}</td>
             <td>
               {% if budget.id %}
               {% if can_edit_budget %}<a class="btn btn-secondary" href="{{ url_for('agri.edit_project_budget', budget_id=budget.id) }}">Open</a>{% endif %}
               <a class="btn btn-secondary" href="{{ url_for('agri.project_budget_performance', budget_id=budget.id) }}">Performance</a>
-              {% elif not budget.id and can_create_budget %}<a class="btn btn-primary" href="{{ url_for('agri.create_project_budget', project_id=budget.project_id) }}">Create budget</a>
+              {% elif not budget.id and can_create_budget %}<a class="btn btn-primary" href="{{ url_for('agri.create_project_budget', block_season_id=budget.block_season_id) }}">Create budget</a>
               {% else %}<span class="muted">-</span>{% endif %}
             </td>
           </tr>
-          {% else %}<tr><td colspan="9" class="muted">No accessible projects found.</td></tr>{% endfor %}
+          {% else %}<tr><td colspan="10" class="muted">No accessible BlockSeasons found.</td></tr>{% endfor %}
         </tbody>
       </table>
     </div>

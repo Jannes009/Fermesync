@@ -164,8 +164,8 @@ async function updateProducts(projectIds, force = false) {
 
     const selectedProjects = projectIds.map(id => document.querySelector(`#project_ids option[value="${id}"]`)).filter(Boolean);
     const projects = selectedProjects.map(option => ({
-        proj_attr_whse_id: option.dataset.whseId,
-        proj_attr_crop_id: option.dataset.cropId
+        warehouse_id: option.dataset.whseId,
+        crop_id: option.dataset.cropId
     }));
     await SPRAY_CATALOGS_READY;
     const offline = window.sprayOfflineReady ? await window.sprayOfflineReady : window.SprayOffline;
@@ -292,31 +292,33 @@ async function updateProjects(force = false, loadAllData = false) {
         console.log(data)
         if (data.success === true && data.projects && data.projects.length > 0) {
             data.projects.forEach(project => {
-                PROJECT_DEFAULTS[project.project_id] = {
+                PROJECT_DEFAULTS[project.block_season_id] = {
                     default_spray_method_id: project.default_spray_method_id,
                     default_dose: project.default_dose,
                     default_water_per_ha: project.default_water_per_ha,
                     default_water_per_tank: project.default_water_per_tank
                 };
                 const option = document.createElement('option');
-                option.value = project.project_id;
-                option.text = `${project.project_code}`;
-                option.setAttribute('data-ha', project.proj_attr_ha);
-                option.setAttribute('data-crop-id', project.proj_attr_crop_id);
-                option.setAttribute('data-farm-id', project.proj_attr_farm_id || '');
+                option.value = project.block_season_id;
+                option.text = `${project.project_code} · ${project.season_year}/${Number(project.season_year) + 1} · ${project.block_no || 'Block'}`;
+                option.setAttribute('data-project-id', project.project_id);
+                option.setAttribute('data-season-year', project.season_year);
+                option.setAttribute('data-ha', project.hectares);
+                option.setAttribute('data-crop-id', project.crop_id);
+                option.setAttribute('data-farm-id', project.farm_id || '');
                 option.setAttribute('data-crop-theme-color', project.crop_theme_color || '');
-                if (project.proj_attr_block_no) option.setAttribute('data-block-no', project.proj_attr_block_no);
-                if (project.proj_attr_whse_id) option.setAttribute('data-whse-id', project.proj_attr_whse_id);
-                if (project.proj_attr_field_id !== null && project.proj_attr_field_id !== undefined) {
-                    option.setAttribute('data-field-id', project.proj_attr_field_id);
+                if (project.block_no) option.setAttribute('data-block-no', project.block_no);
+                if (project.warehouse_id) option.setAttribute('data-whse-id', project.warehouse_id);
+                if (project.field_id !== null && project.field_id !== undefined) {
+                    option.setAttribute('data-field-id', project.field_id);
                 }
                 $projectSelect.append(option);
             });
             if (fieldSelect) {
                 const fields = new Map();
                 data.projects.forEach(project => {
-                    if (project.proj_attr_field_id !== null && project.proj_attr_field_id !== undefined && project.proj_attr_field_description) {
-                        fields.set(String(project.proj_attr_field_id), project.proj_attr_field_description);
+                    if (project.field_id !== null && project.field_id !== undefined && project.field_description) {
+                        fields.set(String(project.field_id), project.field_description);
                     }
                 });
                 fieldSelect.replaceChildren(new Option('Select a field', ''));
@@ -325,7 +327,7 @@ async function updateProjects(force = false, loadAllData = false) {
                     .forEach(([id, description]) => fieldSelect.add(new Option(description, id)));
                 $(fieldSelect).trigger('change.select2');
             }
-            const restoredSelection = selectedBeforeRefresh.filter(id => data.projects.some(project => String(project.project_id) === String(id)));
+            const restoredSelection = selectedBeforeRefresh.filter(id => data.projects.some(project => String(project.block_season_id) === String(id)));
             $projectSelect.val(restoredSelection).prop('disabled', false).trigger('change');
         } else {
             if (fieldSelect) {
@@ -1528,7 +1530,7 @@ async function loadSprayBudgetSummary() {
     }
 
     const params = new URLSearchParams({ date });
-    projectIds.forEach(projectId => params.append('project_ids', projectId));
+    projectIds.forEach(blockSeasonId => params.append('block_season_ids', blockSeasonId));
     status.textContent = 'Loading budget and actuals…';
     inlineStatus.textContent = 'Loading this week’s budget…';
     refreshButton.disabled = true;
@@ -1551,18 +1553,28 @@ async function loadSprayBudgetSummary() {
         );
         const projectsWithProgrammeStart = selectedCount - projectsWithoutProgrammeStart.length;
         document.getElementById('spray-budget-project-context').textContent =
-            `${selectedCount} project${selectedCount === 1 ? '' : 's'} · ${formatBudgetNumber(data.selected_hectares)} ha`;
+            `${selectedCount} BlockSeason${selectedCount === 1 ? '' : 's'} · ${formatBudgetNumber(data.selected_hectares)} ha`;
         document.getElementById('spray-budget-coverage').textContent =
             `This-week budget: ${data.budgeted_projects}/${selectedCount} · Programme start: ${projectsWithProgrammeStart}/${selectedCount}`;
 
+        const warnings = [];
         if (projectsWithoutProgrammeStart.length) {
-            status.textContent =
-                `Cumulative actuals unavailable from programme start for ${projectsWithoutProgrammeStart.map(project => project.project_code).join(', ')}.`;
+            warnings.push(
+                `Cumulative actuals unavailable from programme start for ${projectsWithoutProgrammeStart.map(project => project.project_code).join(', ')}.`
+            );
+        }
+        if (data.actuals_shared_evolution_project) {
+            warnings.push(
+                'Actual costs are recorded against Evolution projects, not individual BlockSeasons; shared project actuals are included once.'
+            );
+        }
+        if (warnings.length) {
+            status.textContent = warnings.join(' ');
             status.hidden = false;
             status.classList.add('spray-budget-status-warning');
         }
         inlineStatus.textContent =
-            `${data.week.label} · This-week budget ${data.budgeted_projects}/${selectedCount} projects`;
+            `${data.week.label} · This-week budget ${data.budgeted_projects}/${selectedCount} BlockSeasons`;
         renderSprayBudgetSummary();
         renderSprayWeekBudgetProducts(data.products);
         useProductsButton.disabled = !getSprayBudgetProducts(data).length;

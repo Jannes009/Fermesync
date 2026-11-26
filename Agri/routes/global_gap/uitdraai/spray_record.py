@@ -72,16 +72,17 @@ def fetch_spray_record_data(instruction_id):
             p.ProjectCode,
             ISNULL(sp.SprayPHa, 0) AS SprayPHa,
             ISNULL(sp.SprayPWaterPerHa, 0) AS SprayPWaterPerHa,
-            sp.SprayPPlantDate,
-            sp.SprayPHarvestDate,
-            sp.SprayH80PercPetalFallDate,
-            sp.SprayPAgriculturist,
-            sp.SprayPProjectManager,
+            BS.BSPlantDate,
+            BS.BSHarvestDate,
+            BS.BS80PercPetalFallDate,
+            BS.BSAgriculturist,
+            BS.BSProjectManager,
             v.VarietyCode,
-            sp.SprayPBlockNo
+            BS.BSBlockNo
         FROM agr.SprayProjects sp
-        JOIN cmn._uvProject p ON p.ProjectLink = sp.SprayPProjectId
-        LEFT JOIN agr.Variety v ON v.IdVariety = sp.SprayPVarietyId
+        JOIN agr.BlockSeasons BS ON BS.IdBlockSeason = sp.SprayPBlockSeasonId
+        JOIN cmn._uvProject p ON p.ProjectLink = BS.BSProjectId
+        LEFT JOIN agr.Variety v ON v.IdVariety = BS.BSVarietyId
         WHERE sp.SprayPSprayId = ?
     """, instruction_id)
 
@@ -90,13 +91,13 @@ def fetch_spray_record_data(instruction_id):
             "code": row.ProjectCode,
             "ha": float(row.SprayPHa or 0),
             "water_per_ha": float(row.SprayPWaterPerHa or 0),
-            "plant_date": row.SprayPPlantDate.date().isoformat() if isinstance(row.SprayPPlantDate, datetime) else str(row.SprayPPlantDate) if row.SprayPPlantDate else None,
-            "harvest_date": row.SprayPHarvestDate.date().isoformat() if isinstance(row.SprayPHarvestDate, datetime) else str(row.SprayPHarvestDate) if row.SprayPHarvestDate else None,
-            "petal_fall_date": row.SprayH80PercPetalFallDate.date().isoformat() if isinstance(row.SprayH80PercPetalFallDate, datetime) else str(row.SprayH80PercPetalFallDate) if row.SprayH80PercPetalFallDate else None,
-            "agriculturist": row.SprayPAgriculturist,
-            "project_manager": row.SprayPProjectManager,
+            "plant_date": row.BSPlantDate.date().isoformat() if isinstance(row.BSPlantDate, datetime) else str(row.BSPlantDate) if row.BSPlantDate else None,
+            "harvest_date": row.BSHarvestDate.date().isoformat() if isinstance(row.BSHarvestDate, datetime) else str(row.BSHarvestDate) if row.BSHarvestDate else None,
+            "petal_fall_date": row.BS80PercPetalFallDate.date().isoformat() if isinstance(row.BS80PercPetalFallDate, datetime) else str(row.BS80PercPetalFallDate) if row.BS80PercPetalFallDate else None,
+            "agriculturist": row.BSAgriculturist,
+            "project_manager": row.BSProjectManager,
             "variety": row.VarietyCode,
-            "block_no": row.SprayPBlockNo
+            "block_no": row.BSBlockNo
         }
         for row in cur.fetchall()
     ]

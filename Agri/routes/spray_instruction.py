@@ -398,19 +398,22 @@ def get_spray_header(spray_id):
 
         cur.execute("""
             SELECT
-                sp.SprayPProjectId,
+                sp.SprayPBlockSeasonId,
+                BS.BSProjectId,
                 p.ProjectCode,
                 ISNULL(sp.SprayPHa, 0) AS SprayPHa,
                 ISNULL(sp.SprayPWaterPerHa, 0) AS SprayPWaterPerHa,
                 ISNULL(sp.SprayPTotalWater, 0) AS SprayPTotalWater
             FROM agr.SprayProjects sp
-            JOIN cmn._uvProject p ON p.ProjectLink = sp.SprayPProjectId
+            JOIN agr.BlockSeasons BS ON BS.IdBlockSeason = sp.SprayPBlockSeasonId
+            JOIN cmn._uvProject p ON p.ProjectLink = BS.BSProjectId
             WHERE sp.SprayPSprayId = ?
         """, spray_id)
         proj_rows = cur.fetchall()
         project_list = [
             {
-                "project_id": row.SprayPProjectId,
+                "block_season_id": row.SprayPBlockSeasonId,
+                "project_id": row.BSProjectId,
                 "project_code": row.ProjectCode,
                 "ha": float(row.SprayPHa or 0),
                 "water_per_ha": float(row.SprayPWaterPerHa or 0),
@@ -791,8 +794,8 @@ def save_spray_projects(spray_id):
         )
 
         for project in projects:
-            project_id = project.get('project_id')
-            if project_id is None:
+            block_season_id = project.get('block_season_id')
+            if block_season_id is None:
                 continue
             proj_water_per_ha = _as_float(project.get('water_per_ha'))
             proj_total_water = _as_float(project.get('total_water'))
@@ -800,12 +803,12 @@ def save_spray_projects(spray_id):
                 """
                 UPDATE agr.SprayProjects
                 SET SprayPWaterPerHa = ?, SprayPTotalWater = ?
-                WHERE SprayPSprayId = ? AND SprayPProjectId = ?
+                WHERE SprayPSprayId = ? AND SprayPBlockSeasonId = ?
                 """,
                 proj_water_per_ha,
                 proj_total_water,
                 spray_id,
-                project_id
+                block_season_id
             )
 
         if lines:
@@ -977,15 +980,18 @@ def get_spray_instruction_details():
                 continue
 
             cur.execute("""
-                SELECT sp.SprayPProjectId, p.ProjectCode, ISNULL(sp.SprayPHa, 0),
+                SELECT sp.SprayPBlockSeasonId, BS.BSProjectId, p.ProjectCode,
+                       ISNULL(sp.SprayPHa, 0),
                        ISNULL(sp.SprayPWaterPerHa, 0), ISNULL(sp.SprayPTotalWater, 0)
                 FROM agr.SprayProjects sp
-                JOIN cmn._uvProject p ON p.ProjectLink = sp.SprayPProjectId
+                JOIN agr.BlockSeasons BS ON BS.IdBlockSeason = sp.SprayPBlockSeasonId
+                JOIN cmn._uvProject p ON p.ProjectLink = BS.BSProjectId
                 WHERE sp.SprayPSprayId = ?
             """, spray_id)
             projects = [{
-                "project_id": row[0], "project_code": row[1], "ha": float(row[2] or 0),
-                "water_per_ha": float(row[3] or 0), "total_water": float(row[4] or 0)
+                "block_season_id": row[0], "project_id": row[1], "project_code": row[2],
+                "ha": float(row[3] or 0), "water_per_ha": float(row[4] or 0),
+                "total_water": float(row[5] or 0)
             } for row in cur.fetchall()]
 
             total_ha = _as_float(header[17])
@@ -1042,8 +1048,8 @@ def get_spray_instruction_details():
             cur.execute("""
                 SELECT DISTINCT sm.IdSprayMethod, sm.SprayMethodName
                 FROM agr.SprayMethod sm
-                JOIN agr.ProjectAttributes pa ON pa.ProjAttrFarmId = sm.SprayMethodFarmId
-                JOIN agr.SprayProjects sp ON sp.SprayPProjectId = pa.ProjAttrProjectId
+                JOIN agr.BlockSeasons bs ON bs.BSFarmId = sm.SprayMethodFarmId
+                JOIN agr.SprayProjects sp ON sp.SprayPBlockSeasonId = bs.IdBlockSeason
                 WHERE sp.SprayPSprayId = ?
             """, spray_id)
             methods = [{"id": row[0], "method_name": row[1]} for row in cur.fetchall()]
@@ -1087,8 +1093,8 @@ def get_spray_methods(spray_id):
             sm.SprayMethodName
         FROM agr.SprayMethod sm
         JOIN agr.Farm f ON f.IdFarm = sm.SprayMethodFarmId
-        JOIN agr.ProjectAttributes PA on PA.ProjAttrFarmId = sm.SprayMethodFarmId
-        JOIN agr.SprayProjects SP on SP.SprayPProjectId = PA.ProjAttrProjectId
+        JOIN agr.BlockSeasons BS on BS.BSFarmId = sm.SprayMethodFarmId
+        JOIN agr.SprayProjects SP on SP.SprayPBlockSeasonId = BS.IdBlockSeason
         Where SP.SprayPSprayId = ?
     """, (spray_id,))
     spray_methods = cur.fetchall()

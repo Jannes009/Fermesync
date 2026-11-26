@@ -121,32 +121,42 @@ def budgets_overview():
             ]
 
         if can_view_projects:
+            project_groups = list(current_user.projects or [])
+            if not project_groups:
+                project_groups = [-1]
+            group_placeholders = ",".join("?" for _ in project_groups)
             cursor.execute(
-                """
-                SELECT PRJ.ProjectLink, PRJ.ProjectName, PRJ.ProjectCode, C.CropDescription,
-                       PA.ProjAttrPlantDate, PA.ProjAttrHa AS ProjectHa,
+                f"""
+                SELECT BS.IdBlockSeason, BS.BSProjectId, BS.BSSeasonYear,
+                       PRJ.ProjectName, PRJ.ProjectCode, C.CropDescription,
+                       BS.BSPlantDate, BS.BSHa AS ProjectHa,
                        B.IdProjectBudget, B.PBPlantingDate, B.PBBudgetHa, B.PBStatus,
                        T.BTPDescription,
-                       SUM(L.PBLinQuantityPerHa * L.PBLinBudgetUnitPrice * COALESCE(B.PBBudgetHa, PA.ProjAttrHa, 0)) AS TotalBudget
+                       SUM(L.PBLinQuantityPerHa * L.PBLinBudgetUnitPrice * COALESCE(B.PBBudgetHa, BS.BSHa, 0)) AS TotalBudget
                 FROM cmn._uvProject PRJ
-                JOIN agr.ProjectAttributes PA ON PA.ProjAttrProjectId = PRJ.ProjectLink
-                LEFT JOIN agr.Crop C ON C.IdCrop = PA.ProjAttrCropId
-                LEFT JOIN agr.ProjectBudgets B ON B.PBProjectId = PRJ.ProjectLink
+                JOIN agr.BlockSeasons BS ON BS.BSProjectId = PRJ.ProjectLink
+                LEFT JOIN agr.Crop C ON C.IdCrop = BS.BSCropId
+                LEFT JOIN agr.ProjectBudgets B ON B.PBBlockSeasonId = BS.IdBlockSeason
                 LEFT JOIN agr.BudgetTemplates T ON T.IdBudgetTemplate = B.PBBudgetTemplateId
                 LEFT JOIN agr.ProjectBudgetLines L ON L.PBLinProjectBudgetId = B.IdProjectBudget
-                GROUP BY PRJ.ProjectLink, PRJ.ProjectName, PRJ.ProjectCode, C.CropDescription,
-                         PA.ProjAttrPlantDate, PA.ProjAttrHa, B.IdProjectBudget, B.PBPlantingDate,
-                         B.PBBudgetHa, B.PBStatus, T.BTPDescription
-                ORDER BY PRJ.ProjectCode
-                """
+                WHERE PRJ.MainProjectLink IN ({group_placeholders})
+                GROUP BY BS.IdBlockSeason, BS.BSProjectId, BS.BSSeasonYear,
+                         PRJ.ProjectName, PRJ.ProjectCode, C.CropDescription,
+                         BS.BSPlantDate, BS.BSHa, B.IdProjectBudget, B.PBPlantingDate,
+                         B.PBBudgetHa, B.PBStatus, T.BTPDescription, BS.BSBlockNo
+                ORDER BY PRJ.ProjectCode, BS.BSSeasonYear DESC, BS.BSBlockNo
+                """,
+                project_groups,
             )
             budgets = [
                 {
                     "id": row.IdProjectBudget,
-                    "project_id": row.ProjectLink,
+                    "block_season_id": row.IdBlockSeason,
+                    "project_id": row.BSProjectId,
                     "project_name": row.ProjectName or row.ProjectCode or "-",
+                    "season_year": row.BSSeasonYear,
                     "crop": row.CropDescription or "-",
-                    "planting_date": _format_date(row.PBPlantingDate or row.ProjAttrPlantDate),
+                    "planting_date": _format_date(row.PBPlantingDate or row.BSPlantDate),
                     "project_ha": float(row.ProjectHa or 0),
                     "budget_ha": effective_budget_hectares(row.PBBudgetHa, row.ProjectHa) if row.IdProjectBudget else None,
                     "template": row.BTPDescription or "-",
@@ -186,9 +196,9 @@ def project_budgets():
     return redirect(url_for("agri.budgets_overview", tab="projects"))
 
 
-@agri_bp.route("/project-budget/create/<int:project_id>", methods=["GET", "POST"])
+@agri_bp.route("/project-budget/create/<int:block_season_id>", methods=["GET", "POST"])
 @login_required
-def create_project_budget(project_id):
+def create_project_budget(block_season_id):
     if not _has_budget_permission("BUDGET_CREATE", "BUDGET_TEMPLATE_MANAGE"):
         abort(403)
 
@@ -202,14 +212,14 @@ def create_project_budget(project_id):
         placeholders = ",".join("?" for _ in projects)
         cursor.execute(
             f"""
-            SELECT PRJ.ProjectName, PRJ.ProjectCode, PA.ProjAttrCropId, C.CropDescription,
-                   PA.ProjAttrPlantDate, PA.ProjAttrHa, PA.ProjAttrFarmId
+            SELECT PRJ.ProjectName, PRJ.ProjectCode, BS.BSProjectId, BS.BSSeasonYear,
+                   BS.BSCropId, C.CropDescription, BS.BSPlantDate, BS.BSHa, BS.BSFarmId
             FROM cmn._uvProject PRJ
-            LEFT JOIN agr.ProjectAttributes PA ON PA.ProjAttrProjectId = PRJ.ProjectLink
-            LEFT JOIN agr.Crop C ON C.IdCrop = PA.ProjAttrCropId
-            WHERE PRJ.ProjectLink = ? AND PRJ.MainProjectLink IN ({placeholders})
+            JOIN agr.BlockSeasons BS ON BS.BSProjectId = PRJ.ProjectLink
+            LEFT JOIN agr.Crop C ON C.IdCrop = BS.BSCropId
+            WHERE BS.IdBlockSeason = ? AND PRJ.MainProjectLink IN ({placeholders})
             """,
-            [project_id, *projects],
+            [block_season_id, *projects],
         )
         project = cursor.fetchone()
         if not project:
@@ -221,11 +231,11 @@ def create_project_budget(project_id):
             WHERE BTPIsActive = 1 AND BTPCropId = ?
             ORDER BY BTPDescription
             """,
-            (project.ProjAttrCropId,),
+            (project.BSCropId,),
         ).fetchall()
         existing_budget = cursor.execute(
-            "SELECT IdProjectBudget FROM agr.ProjectBudgets WHERE PBProjectId = ?",
-            (project_id,),
+            "SELECT IdProjectBudget FROM agr.ProjectBudgets WHERE PBBlockSeasonId = ?",
+            (block_season_id,),
         ).fetchone()
         if existing_budget:
             return redirect(url_for("agri.edit_project_budget", budget_id=existing_budget.IdProjectBudget))
@@ -239,13 +249,13 @@ def create_project_budget(project_id):
                 FROM agr.BudgetTemplates
                 WHERE IdBudgetTemplate = ? AND BTPCropId = ? AND BTPIsActive = 1
                 """,
-                (int(template_id), project.ProjAttrCropId),
+                (int(template_id), project.BSCropId),
             ).fetchone()
             if not selected_template:
                 abort(400, description="The selected template is not active for this project's crop.")
             status = "Active" if request.form.get("is_active", "on") == "on" else "Inactive"
             return _create_project_budget_from_template(
-                project_id,
+                block_season_id,
                 int(template_id),
                 status,
             )
@@ -253,12 +263,13 @@ def create_project_budget(project_id):
         return render_template(
             "project_budget_create.html",
             project={
-                "id": project_id,
+                "id": block_season_id,
+                "season_year": project.BSSeasonYear,
                 "name": project.ProjectName,
                 "code": project.ProjectCode,
                 "crop": project.CropDescription or "-",
-                "planting_date": _format_date(project.ProjAttrPlantDate),
-                "hectares": float(project.ProjAttrHa or 0),
+                "planting_date": _format_date(project.BSPlantDate),
+                "hectares": float(project.BSHa or 0),
             },
             templates=[{"id": row.IdBudgetTemplate, "description": row.BTPDescription} for row in active_templates],
         )
@@ -277,14 +288,14 @@ def edit_project_budget(budget_id):
     try:
         cursor.execute(
             """
-                 SELECT B.IdProjectBudget, B.PBProjectId, B.PBPlantingDate, B.PBBudgetHa, B.PBStatus,
+                 SELECT B.IdProjectBudget, B.PBBlockSeasonId, B.PBPlantingDate, B.PBBudgetHa, B.PBStatus,
                      B.PBBudgetTemplateId, T.BTPDescription,
-                     PRJ.ProjectName, PRJ.ProjectCode, PA.ProjAttrCropId, PA.ProjAttrPlantDate,
-                     PA.ProjAttrHa, C.CropDescription
+                     PRJ.ProjectName, PRJ.ProjectCode, BS.BSProjectId, BS.BSSeasonYear,
+                     BS.BSCropId, BS.BSPlantDate, BS.BSHa, C.CropDescription
             FROM agr.ProjectBudgets B
-            LEFT JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = B.PBProjectId
-            LEFT JOIN agr.ProjectAttributes PA ON PA.ProjAttrProjectId = B.PBProjectId
-            LEFT JOIN agr.Crop C ON C.IdCrop = PA.ProjAttrCropId
+            JOIN agr.BlockSeasons BS ON BS.IdBlockSeason = B.PBBlockSeasonId
+            LEFT JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            LEFT JOIN agr.Crop C ON C.IdCrop = BS.BSCropId
             LEFT JOIN agr.BudgetTemplates T ON T.IdBudgetTemplate = B.PBBudgetTemplateId
             WHERE B.IdProjectBudget = ?
             """,
@@ -294,14 +305,14 @@ def edit_project_budget(budget_id):
         if not budget:
             abort(404)
         lines = _fetch_project_budget_lines(conn, budget_id)
-        catalog = _fetch_stock_catalog(conn, budget.ProjAttrCropId) if budget.ProjAttrCropId else []
+        catalog = _fetch_stock_catalog(conn, budget.BSCropId) if budget.BSCropId else []
         saved_weeks = {
             int(line["relational_week"])
             for line in lines
             if line["relational_week"] is not None
             }
-        budget_ha = effective_budget_hectares(budget.PBBudgetHa, budget.ProjAttrHa)
-        planting_date = budget.ProjAttrPlantDate or budget.PBPlantingDate
+        budget_ha = effective_budget_hectares(budget.PBBudgetHa, budget.BSHa)
+        planting_date = budget.BSPlantDate or budget.PBPlantingDate
         weeks = []
         for relational_week in sorted(saved_weeks):
             week_start = calculate_week_start(planting_date, relational_week)
@@ -333,7 +344,7 @@ def edit_project_budget(budget_id):
                 "prices": line_data["prices"],
                 "values": line_data["values"],
             })
-        project_ha = float(budget.ProjAttrHa or 0)
+        project_ha = float(budget.BSHa or 0)
         total_per_ha = sum(
             float(line["quantity_per_ha"] or 0) * float(line["unit_price"] or 0)
             for line in lines
@@ -349,8 +360,10 @@ def edit_project_budget(budget_id):
             "project_budget_editor.html",
             budget={
                 "id": budget.IdProjectBudget,
-                "project_id": budget.PBProjectId,
+                "block_season_id": budget.PBBlockSeasonId,
+                "project_id": budget.BSProjectId,
                 "project_name": budget.ProjectName or budget.ProjectCode or "-",
+                "season_year": budget.BSSeasonYear,
                 "crop": budget.CropDescription or "-",
                 "planting_date": _format_date(planting_date),
                 "project_ha": project_ha,
@@ -391,9 +404,9 @@ def save_project_budget(budget_id):
     try:
         cursor.execute(
             """
-            SELECT B.PBBudgetHa, B.PBPlantingDate, PA.ProjAttrPlantDate, PA.ProjAttrCropId, PA.ProjAttrHa
+            SELECT B.PBBudgetHa, B.PBPlantingDate, BS.BSPlantDate, BS.BSCropId, BS.BSHa
             FROM agr.ProjectBudgets B
-            LEFT JOIN agr.ProjectAttributes PA ON PA.ProjAttrProjectId = B.PBProjectId
+            JOIN agr.BlockSeasons BS ON BS.IdBlockSeason = B.PBBlockSeasonId
             WHERE B.IdProjectBudget = ?
             """,
             (budget_id,),
@@ -401,15 +414,15 @@ def save_project_budget(budget_id):
         budget = cursor.fetchone()
         if not budget:
             return jsonify({"success": False, "message": "Budget not found."}), 404
-        planting_date = budget.ProjAttrPlantDate or budget.PBPlantingDate
-        budget_ha = effective_budget_hectares(budget.PBBudgetHa, budget.ProjAttrHa)
+        planting_date = budget.BSPlantDate or budget.PBPlantingDate
+        budget_ha = effective_budget_hectares(budget.PBBudgetHa, budget.BSHa)
         if not math.isfinite(budget_ha) or budget_ha < 0:
             return jsonify({
                 "success": False,
                 "message": "Budgeted hectares must be a valid non-negative number.",
             }), 400
 
-        catalog = _fetch_stock_catalog(conn, budget.ProjAttrCropId) if budget.ProjAttrCropId else []
+        catalog = _fetch_stock_catalog(conn, budget.BSCropId) if budget.BSCropId else []
         catalog_by_id = {int(item["id"]): item for item in catalog}
         requested_weeks = payload.get("weeks")
         if requested_weeks is None:
@@ -570,36 +583,38 @@ def delete_project_budget(budget_id):
         conn.close()
 
 
-def _create_project_budget_from_template(project_id, template_id, status):
+def _create_project_budget_from_template(block_season_id, template_id, status):
     conn = create_db_connection()
     cursor = conn.cursor()
     try:
         cursor.execute(
-            "SELECT PBProjectId FROM agr.ProjectBudgets WHERE PBProjectId = ?",
-            (project_id,),
+            "SELECT PBBlockSeasonId FROM agr.ProjectBudgets WHERE PBBlockSeasonId = ?",
+            (block_season_id,),
         )
         if cursor.fetchone():
             return redirect(url_for("agri.project_budgets"))
 
         cursor.execute(
             """
-            SELECT PRJ.ProjectName, PRJ.ProjectCode, PA.ProjAttrPlantDate, PA.ProjAttrHa
-            FROM cmn._uvProject PRJ
-            LEFT JOIN agr.ProjectAttributes PA ON PA.ProjAttrProjectId = PRJ.ProjectLink
-            WHERE PRJ.ProjectLink = ?
+            SELECT PRJ.ProjectName, PRJ.ProjectCode, BS.BSProjectId, BS.BSPlantDate, BS.BSHa
+            FROM agr.BlockSeasons BS
+            JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            WHERE BS.IdBlockSeason = ?
             """,
-            (project_id,),
+            (block_season_id,),
         )
         project = cursor.fetchone()
-        planting_date = project.ProjAttrPlantDate or datetime.now().date().isoformat()
+        if not project:
+            abort(404)
+        planting_date = project.BSPlantDate or datetime.now().date().isoformat()
         cursor.execute(
             """
             INSERT INTO agr.ProjectBudgets
-            (PBProjectId, PBPlantingDate, PBBudgetHa, PBStatus, PBBudgetTemplateId, PBCreatedBy, PBCreatedAt, PBModifiedBy, PBModifiedAt)
+            (PBBlockSeasonId, PBPlantingDate, PBBudgetHa, PBStatus, PBBudgetTemplateId, PBCreatedBy, PBCreatedAt, PBModifiedBy, PBModifiedAt)
             OUTPUT INSERTED.IdProjectBudget
             VALUES (?, ?, ?, ?, ?, ?, GETDATE(), ?, GETDATE())
             """,
-            (project_id, planting_date, float(project.ProjAttrHa or 0), status, template_id, current_user.id, current_user.id),
+            (block_season_id, planting_date, float(project.BSHa or 0), status, template_id, current_user.id, current_user.id),
         )
         budget_id = cursor.fetchone()[0]
         template_lines = _fetch_template_lines(conn, template_id)

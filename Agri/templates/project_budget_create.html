@@ -33,7 +33,7 @@
   <div class="editor">
     <div class="editor-heading">
       <div>
-        <h1>Create project budget</h1>
+        <h1>Create BlockSeason budget</h1>
         <div class="muted">{{ project.name }}{% if project.code %} · {{ project.code }}{% endif %}</div>
       </div>
       <a class="btn btn-secondary" href="{{ url_for('agri.budgets_overview', tab='projects') }}">Back to projects</a>
@@ -41,8 +41,9 @@
 
     <div class="context">
       <div class="context-item"><span>Crop</span><strong>{{ project.crop }}</strong></div>
+      <div class="context-item"><span>Production season</span><strong>{{ project.season_year }}/{{ project.season_year + 1 }}</strong></div>
       <div class="context-item"><span>Planting date</span><strong>{{ project.planting_date }}</strong></div>
-      <div class="context-item"><span>Project hectares</span><strong>{{ '%.2f'|format(project.hectares) }} ha</strong></div>
+      <div class="context-item"><span>Block hectares</span><strong>{{ '%.2f'|format(project.hectares) }} ha</strong></div>
     </div>
 
     {% if templates %}

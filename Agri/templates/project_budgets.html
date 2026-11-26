@@ -18,7 +18,7 @@
     <div class="toolbar">
       <div>
         <h2 style="margin:0;">Project budgets</h2>
-        <div class="muted">Budget status for your accessible projects</div>
+        <div class="muted">Budget status for accessible production BlockSeasons</div>
       </div>
       <a class="btn btn-primary" href="/agri/project-budgets">Refresh</a>
     </div>
@@ -26,7 +26,8 @@
     <table>
       <thead>
         <tr>
-          <th>Project</th>
+          <th>Evolution project</th>
+          <th>Production season</th>
           <th>Crop</th>
           <th>Planting</th>
           <th>Project Ha</th>
@@ -41,6 +42,7 @@
         {% for budget in budgets %}
         <tr>
           <td>{{ budget.project_name }}</td>
+          <td>{{ budget.season_year }}/{{ budget.season_year + 1 }}</td>
           <td>{{ budget.crop }}</td>
           <td>{{ budget.planting_date }}</td>
           <td>{{ '%.2f'|format(budget.project_ha) }}</td>
@@ -52,14 +54,14 @@
             {% if budget.id and can_edit_budget %}
             <a class="btn btn-secondary" href="{{ url_for('agri.edit_project_budget', budget_id=budget.id) }}">Open</a>
             {% elif not budget.id and can_create_budget %}
-            <a class="btn btn-primary" href="{{ url_for('agri.create_project_budget', project_id=budget.project_id) }}">Create budget</a>
+            <a class="btn btn-primary" href="{{ url_for('agri.create_project_budget', block_season_id=budget.block_season_id) }}">Create budget</a>
             {% else %}
             <span class="muted">-</span>
             {% endif %}
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="9" class="muted">No accessible projects found.</td></tr>
+        <tr><td colspan="10" class="muted">No accessible BlockSeasons found.</td></tr>
         {% endfor %}
       </tbody>
     </table>

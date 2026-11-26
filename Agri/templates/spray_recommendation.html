@@ -1067,7 +1067,7 @@
             </div>
 
             <!-- PROJECTS -->
-            <div class="section-title">Projects</div>
+            <div class="section-title">Production BlockSeasons</div>
 
             <div class="project-select-grid">
                 <div class="project-selection">
@@ -1078,8 +1078,8 @@
                     <p class="project-selection-hint">Selecting a field selects its projects. You can then adjust the project list.</p>
                 </div>
                 <div class="project-selection">
-                    <label for="project_ids">Projects</label>
-                    <select id="project_ids" multiple class="select2" data-placeholder="Select projects">
+                    <label for="project_ids">BlockSeasons</label>
+                    <select id="project_ids" multiple class="select2" data-placeholder="Select BlockSeasons">
                         <option></option>
                     </select>
                 </div>
@@ -1493,7 +1493,8 @@ document.getElementById('spray-form').addEventListener('submit', function (e) {
         }
 
         projects.push({
-            project_id: parseInt(o.value),
+            block_season_id: parseInt(o.value),
+            project_id: parseInt(o.dataset.projectId),
             project_code: o.textContent,
             block_no: o.dataset.blockNo || null,
             crop_id: o.dataset.cropId || null,

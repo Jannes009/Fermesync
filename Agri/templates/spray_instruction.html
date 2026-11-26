@@ -1537,6 +1537,7 @@ function saveProjectsEdit() {
         water_per_tank: sprayData && sprayData.header ? sprayData.header.water_per_tank : null,
         projects: ((sprayData && sprayData.header && sprayData.header.projects) || []).map(function (project) {
             return {
+                block_season_id: project.block_season_id,
                 project_id: project.project_id,
                 project_code: project.project_code,
                 water_per_ha: project.water_per_ha,

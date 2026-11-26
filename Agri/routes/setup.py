@@ -69,9 +69,15 @@ def row_value(row, name, default=None):
             return default
 
 
+def _require_agri_setup_permission():
+    if "AGR_MAIN" not in set(current_user.permissions or []):
+        abort(403)
+
+
 @agri_bp.route("/setup", methods=["GET"])
 @login_required
 def setup():
+    _require_agri_setup_permission()
     conn = create_db_connection()
     cur = conn.cursor()
 
@@ -191,50 +197,60 @@ def setup():
     """)
     spray_methods = cur.fetchall()
 
-    # Spray Projects
+    # Block seasons
     cur.execute(f"""
     SELECT
-        pa.IdProjAttr,
-        pa.ProjAttrProjectId,
+        pa.IdBlockSeason,
+        pa.BSProjectId,
         PRJ.ProjectName,
-        pa.ProjAttrFarmId,
-        F.FarmName AS ProjAttrFarmName,
-        {("F.FarmColour" if farm_has_colour else "CAST(NULL AS nvarchar(7))")} AS ProjAttrFarmColour,
-        pa.ProjAttrWhseId,
-        WHSE.WhseDescription AS ProjAttrWhseName,
-        pa.ProjAttrCropId,
+        pa.BSSeasonYear,
+        pa.BSFarmId,
+        F.FarmName AS BSFarmName,
+        {("F.FarmColour" if farm_has_colour else "CAST(NULL AS nvarchar(7))")} AS BSFarmColour,
+        pa.BSWhseId,
+        WHSE.WhseDescription AS BSWhseName,
+        pa.BSCropId,
         CRP.CropCode,
         CRP.CropDescription,
         {("CRP.CropIcon" if crop_has_icon else "CAST(NULL AS nvarchar(50))")} AS CropIcon,
         {("CRP.CropThemeColor" if crop_has_theme else "CAST(NULL AS nvarchar(20))")} AS CropThemeColor,
-        pa.ProjAttrVarietyId,
+        CRP.CropIsPerennial,
+        pa.BSVarietyId,
         VA.VarietyCode,
-        pa.ProjAttrHa,
-        pa.ProjAttrPlantDate,
-        pa.ProjAttrHarvestDate,
-        pa.ProjAttr80PercPetalFallDate,
-        pa.ProjAttrProjectManager,
-        pa.ProjAttrAgriculturist,
-        pa.ProjAttrBlockNo,
-        pa.ProjAttrFieldId,
-        FLD.FieldDescription AS ProjAttrFieldDescription,
-        pa.ProjAttrDefaultSprayMethodId,
-        pa.ProjAttrDefaultDose,
-        pa.ProjAttrDefaultWaterPerHa,
-        pa.ProjAttrDefaultWaterPerTank
-    FROM agr.ProjectAttributes PA
-    JOIN cmn._uvProject PRJ on PRJ.ProjectLink = PA.ProjAttrProjectId
-    LEFT JOIN agr.Farm F on F.IdFarm = PA.ProjAttrFarmId
-    LEFT JOIN [cmn]._uvWarehouses WHSE on WHSE.WhseLink = PA.ProjAttrWhseId
-    LEFT JOIN agr.Field FLD on FLD.IdField = PA.ProjAttrFieldId
-    JOIN agr.Crop CRP on CRP.IdCrop = PA.ProjAttrCropId
-    JOIN agr.Variety VA on VA.IdVariety = PA.ProjAttrVarietyId
+        pa.BSHa,
+        pa.BSPlantDate,
+        pa.BSHarvestDate,
+        pa.BS80PercPetalFallDate,
+        pa.BSProjectManager,
+        pa.BSAgriculturist,
+        pa.BSBlockNo,
+        pa.BSFieldId,
+        FLD.FieldDescription AS BSFieldDescription,
+        pa.BSDefaultSprayMethodId,
+        pa.BSDefaultDose,
+        pa.BSDefaultWaterPerHa,
+        pa.BSDefaultWaterPerTank,
+        pa.BSIsActive,
+        pa.BSIsHarvestFullySold,
+        pa.BSIsClosed
+    FROM agr.BlockSeasons PA
+    JOIN cmn._uvProject PRJ on PRJ.ProjectLink = PA.BSProjectId
+    LEFT JOIN agr.Farm F on F.IdFarm = PA.BSFarmId
+    LEFT JOIN [cmn]._uvWarehouses WHSE on WHSE.WhseLink = PA.BSWhseId
+    LEFT JOIN agr.Field FLD on FLD.IdField = PA.BSFieldId
+    LEFT JOIN agr.Crop CRP on CRP.IdCrop = PA.BSCropId
+    LEFT JOIN agr.Variety VA on VA.IdVariety = PA.BSVarietyId
     Where PRJ.MainProjectLink IN ({','.join(['?'] * len(current_user.projects))})
-    Order BY PRJ.ProjectName
+    Order BY PRJ.ProjectName, PA.BSSeasonYear DESC, PA.BSBlockNo
     """, current_user.projects)
-    spray_projects = cur.fetchall()
+    block_seasons = cur.fetchall()
 
     conn.close()
+    season_years = sorted(
+        {int(row.BSSeasonYear) for row in block_seasons if row.BSSeasonYear is not None}
+        | {date.today().year},
+        reverse=True,
+    )
 
     return render_template(
         "agri_maintanance.html",
@@ -245,11 +261,13 @@ def setup():
         warehouses=warehouses,
         spray_methods=spray_methods,
         projects=projects,
-        spray_projects=spray_projects,
+        block_seasons=block_seasons,
+        season_years=season_years,
         people=people,
         people_farms=people_farms,
         farm_colour_palette=FARM_COLOUR_PALETTE,
-        format_setup_date=format_setup_date
+        format_setup_date=format_setup_date,
+        current_season_year=date.today().year,
     )
 
 # =========================
@@ -305,69 +323,100 @@ def add_spray_method():
     return redirect(url_for("agri.setup"))
 
 
-@agri_bp.route("/setup/projectattr", methods=["POST"])
-# Also accept trailing slash to avoid 404 when clients POST to `/setup/projectattr/`
-@agri_bp.route("/setup/projectattr/", methods=["POST"])
+@agri_bp.route("/setup/blockseason", methods=["POST"])
+@agri_bp.route("/setup/blockseason/", methods=["POST"])
 @login_required
-def add_project_attr():
-    # Accept both form-encoded and JSON payloads (modal posts JSON)
+def add_block_season():
+    _require_agri_setup_permission()
     data = request.get_json(silent=True)
-    if data:
-        project_id = data.get('project_id')
-        farm_id = data.get('farm_id')
-        whse_id = data.get('warehouse_id')
-        crop_id = data.get('crop_id')
-        variety_id = data.get('variety_id')
-        ha = data.get('ha')
-        plant_date = data.get('plant_date')
-        harvest_date = data.get('harvest_date') or None
-        petal_fall_date = data.get('80_perc_petal_fall_date') or None
-        field_id = data.get('field_id')
-        project_manager = data.get('project_manager')
-        agriculturist = data.get('agriculturist')
-        block_no = data.get('block_no')
-        default_spray_method_id = data.get('default_spray_method_id')
-        default_dose = data.get('default_dose')
-        default_water_per_ha = data.get('default_water_per_ha')
-        default_water_per_tank = data.get('default_water_per_tank')
-    else:
-        project_id = request.form.get('project_id')
-        farm_id = request.form.get('farm_id')
-        whse_id = request.form.get('warehouse_id')
-        crop_id = request.form.get('crop_id')
-        variety_id = request.form.get('variety_id')
-        ha = request.form.get('ha')
-        plant_date = request.form.get('plant_date')
-        harvest_date = request.form.get('harvest_date') or None
-        petal_fall_date = request.form.get('80_perc_petal_fall_date') or None
-        field_id = request.form.get('field_id')
-        project_manager = request.form.get('project_manager')
-        agriculturist = request.form.get('agriculturist')
-        block_no = request.form.get('block_no')
-        default_spray_method_id = request.form.get('default_spray_method_id')
-        default_dose = request.form.get('default_dose')
-        default_water_per_ha = request.form.get('default_water_per_ha')
-        default_water_per_tank = request.form.get('default_water_per_tank')
+    values = data if data is not None else request.form
+    try:
+        project_id = int(values.get("project_id"))
+        season_year = int(values.get("season_year"))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "A valid project and season year are required."}), 400
+    if season_year < 1900 or season_year > 2200:
+        return jsonify({"success": False, "message": "Season year must be between 1900 and 2200."}), 400
+    required_fields = ("farm_id", "warehouse_id", "crop_id", "variety_id", "ha", "plant_date", "field_id", "block_no")
+    if any(not values.get(field) for field in required_fields):
+        return jsonify({"success": False, "message": "Farm, warehouse, crop, variety, hectares, planting date, field and block are required."}), 400
+    if not current_user.projects:
+        abort(404)
 
-    if not field_id:
-        if data:
-            return jsonify({"success": False, "message": "Field is required"}), 400
-        return redirect(url_for("agri.setup"))
-
+    field_values = (
+        values.get("farm_id") or None,
+        values.get("warehouse_id") or None,
+        values.get("crop_id") or None,
+        values.get("variety_id") or None,
+        values.get("ha") or None,
+        values.get("plant_date") or None,
+        values.get("agriculturist") or None,
+        values.get("project_manager") or None,
+        values.get("is_active", True),
+        values.get("is_harvest_fully_sold", False),
+        values.get("field_id") or None,
+        values.get("block_no") or None,
+        values.get("default_spray_method_id") or None,
+        values.get("default_dose") or None,
+        values.get("default_water_per_ha") or None,
+        values.get("default_water_per_tank") or None,
+        values.get("harvest_date") or None,
+        values.get("80_perc_petal_fall_date") or None,
+    )
+    group_placeholders = ",".join("?" for _ in current_user.projects)
     conn = create_db_connection()
     cur = conn.cursor()
-    cur.execute("""
-        INSERT INTO agr.ProjectAttributes
-        (ProjAttrProjectId, ProjAttrFarmId, ProjAttrWhseId, ProjAttrCropId, ProjAttrVarietyId, ProjAttrHa, ProjAttrPlantDate, ProjAttrHarvestDate, ProjAttr80PercPetalFallDate, ProjAttrProjectManager, ProjAttrAgriculturist, ProjAttrBlockNo, ProjAttrFieldId, ProjAttrDefaultSprayMethodId, ProjAttrDefaultDose, ProjAttrDefaultWaterPerHa, ProjAttrDefaultWaterPerTank)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, project_id, farm_id, whse_id, crop_id, variety_id, ha, plant_date, harvest_date, petal_fall_date, project_manager, agriculturist, block_no, field_id, default_spray_method_id, default_dose, default_water_per_ha, default_water_per_tank)
-    conn.commit()
-    conn.close()
-
-    # If JSON was posted, return JSON response for AJAX flows; otherwise redirect for regular form
-    if data:
-        return jsonify({"success": True})
-    return redirect(url_for("agri.setup"))
+    try:
+        cur.execute(
+            f"""
+            SELECT 1 FROM cmn._uvProject
+            WHERE ProjectLink = ? AND MainProjectLink IN ({group_placeholders})
+            """,
+            [project_id, *current_user.projects],
+        )
+        if not cur.fetchone():
+            abort(404)
+        cur.execute(
+            """
+            SELECT IdBlockSeason FROM agr.BlockSeasons WITH (UPDLOCK, HOLDLOCK)
+            WHERE BSProjectId = ? AND BSSeasonYear = ?
+            """,
+            (project_id, season_year),
+        )
+        if cur.fetchone():
+            return jsonify({"success": False, "message": "A BlockSeason already exists for this project and production year."}), 409
+        cur.execute(
+            """
+            INSERT INTO agr.BlockSeasons
+                (BSProjectId, BSSeasonYear, BSCropId, BSVarietyId, BSBlockNo, BSHa,
+                 BSPlantDate, BSAgriculturist, BSProjectManager, BSIsActive,
+                 BSIsHarvestFullySold, BSFarmId, BSFieldId, BSWhseId,
+                 BSDefaultSprayMethodId, BSDefaultDose, BSDefaultWaterPerHa,
+                 BSDefaultWaterPerTank, BSHarvestDate, BS80PercPetalFallDate,
+                 BSIsClosed,
+                 BSCreatedAt, BSModifiedAt)
+            OUTPUT INSERTED.IdBlockSeason
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, GETDATE(), GETDATE())
+            """,
+            (
+                project_id, season_year,
+                field_values[2], field_values[3], field_values[11], field_values[4],
+                field_values[5], field_values[6], field_values[7],
+                1 if str(field_values[8]).lower() in ("1", "true", "on", "yes") else 0,
+                1 if str(field_values[9]).lower() in ("1", "true", "on", "yes") else 0,
+                field_values[0], field_values[10], field_values[1],
+                field_values[12], field_values[13], field_values[14],
+                field_values[15], field_values[16], field_values[17],
+            ),
+        )
+        block_season_id = cur.fetchone()[0]
+        conn.commit()
+        return jsonify({"success": True, "block_season_id": block_season_id})
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 @agri_bp.route('/setup/farm/update', methods=['POST'])
@@ -453,46 +502,202 @@ def update_spray_method():
     return jsonify({"success": True})
 
 
-@agri_bp.route('/setup/projectattr/update', methods=['POST'])
+@agri_bp.route('/setup/blockseason/update', methods=['POST'])
 @login_required
-def update_project_attr():
+def update_block_season():
+    _require_agri_setup_permission()
     data = request.get_json()
     if not data:
         return jsonify({"success": False, "message": "Missing payload"}), 400
 
-    attr_id = data.get('id')
-    project_id = data.get('project_id')
-    farm_id = data.get('farm_id')
-    whse_id = data.get('warehouse_id')
-    crop_id = data.get('crop_id')
-    variety_id = data.get('variety_id')
-    ha = data.get('ha')
-    plant_date = data.get('plant_date')
-    harvest_date = data.get('harvest_date') or None
-    petal_fall_date = data.get('80_perc_petal_fall_date') or None
-    field_id = data.get('field_id')
-    project_manager = (data.get('project_manager') or '').strip()
-    agriculturist = (data.get('agriculturist') or '').strip()
-    block_no = (data.get('block_no') or '').strip()
-    default_spray_method_id = data.get('default_spray_method_id')
-    default_dose = data.get('default_dose')
-    default_water_per_ha = data.get('default_water_per_ha')
-    default_water_per_tank = data.get('default_water_per_tank')
-
-    if not attr_id or not project_id or not farm_id or not whse_id or not crop_id or not variety_id or not field_id:
-        return jsonify({"success": False, "message": "Project, farm, warehouse, crop, variety and field are required"}), 400
+    block_season_id = data.get("id")
+    try:
+        block_season_id = int(block_season_id)
+        season_year = int(data.get("season_year"))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "A valid BlockSeason and production year are required."}), 400
+    if season_year < 1900 or season_year > 2200:
+        return jsonify({"success": False, "message": "Season year must be between 1900 and 2200."}), 400
+    required_fields = ("farm_id", "warehouse_id", "crop_id", "variety_id", "ha", "plant_date", "field_id", "block_no")
+    if any(not data.get(field) for field in required_fields):
+        return jsonify({"success": False, "message": "Farm, warehouse, crop, variety, hectares, planting date, field and block are required."}), 400
+    project_groups = list(current_user.projects or [])
+    if not project_groups:
+        abort(404)
 
     conn = create_db_connection()
     cur = conn.cursor()
-    cur.execute("""
-        UPDATE agr.ProjectAttributes
-        SET ProjAttrProjectId = ?, ProjAttrFarmId = ?, ProjAttrWhseId = ?, ProjAttrCropId = ?, ProjAttrVarietyId = ?, ProjAttrHa = ?, ProjAttrPlantDate = ?, ProjAttrHarvestDate = ?, ProjAttr80PercPetalFallDate = ?, ProjAttrProjectManager = ?, ProjAttrAgriculturist = ?, ProjAttrBlockNo = ?, ProjAttrFieldId = ?, ProjAttrDefaultSprayMethodId = ?, ProjAttrDefaultDose = ?, ProjAttrDefaultWaterPerHa = ?, ProjAttrDefaultWaterPerTank = ?
-        WHERE IdProjAttr = ?
-    """, project_id, farm_id, whse_id, crop_id, variety_id, ha, plant_date, harvest_date, petal_fall_date, project_manager, agriculturist, block_no, field_id, default_spray_method_id, default_dose, default_water_per_ha, default_water_per_tank, attr_id)
-    conn.commit()
-    conn.close()
+    try:
+        cur.execute(
+            """
+            SELECT BSProjectId, BSIsClosed FROM agr.BlockSeasons
+            WHERE IdBlockSeason = ?
+              AND BSProjectId IN (
+                  SELECT ProjectLink FROM cmn._uvProject
+                  WHERE MainProjectLink IN ({})
+              )
+            """.format(",".join("?" for _ in project_groups)),
+            [block_season_id, *project_groups],
+        )
+        existing = cur.fetchone()
+        if not existing:
+            abort(404)
+        if existing.BSIsClosed:
+            return jsonify({"success": False, "message": "This Block Season is closed. Reopen it before editing."}), 409
+        cur.execute(
+            """
+            SELECT IdBlockSeason FROM agr.BlockSeasons WITH (UPDLOCK, HOLDLOCK)
+            WHERE BSProjectId = ? AND BSSeasonYear = ? AND IdBlockSeason <> ?
+            """,
+            (existing.BSProjectId, season_year, block_season_id),
+        )
+        if cur.fetchone():
+            return jsonify({"success": False, "message": "A BlockSeason already exists for this project and production year."}), 409
+        cur.execute(
+            """
+            UPDATE agr.BlockSeasons
+            SET BSSeasonYear = ?, BSCropId = ?, BSVarietyId = ?, BSBlockNo = ?,
+                BSHa = ?, BSPlantDate = ?, BSAgriculturist = ?, BSProjectManager = ?,
+                BSIsActive = ?, BSIsHarvestFullySold = ?, BSFarmId = ?, BSFieldId = ?,
+                BSWhseId = ?, BSDefaultSprayMethodId = ?, BSDefaultDose = ?,
+                BSDefaultWaterPerHa = ?, BSDefaultWaterPerTank = ?, BSHarvestDate = ?,
+                BS80PercPetalFallDate = ?, BSModifiedAt = GETDATE()
+            OUTPUT INSERTED.IdBlockSeason
+            WHERE IdBlockSeason = ? AND ISNULL(BSIsClosed, 0) = 0
+            """,
+            (
+                season_year, data.get("crop_id") or None, data.get("variety_id") or None,
+                data.get("block_no") or None, data.get("ha") or None, data.get("plant_date") or None,
+                (data.get("agriculturist") or "").strip() or None,
+                (data.get("project_manager") or "").strip() or None,
+                1 if str(data.get("is_active", False)).lower() in ("1", "true", "on", "yes") else 0,
+                1 if str(data.get("is_harvest_fully_sold", False)).lower() in ("1", "true", "on", "yes") else 0,
+                data.get("farm_id") or None, data.get("field_id") or None,
+                data.get("warehouse_id") or None, data.get("default_spray_method_id") or None,
+                data.get("default_dose") or None, data.get("default_water_per_ha") or None,
+                data.get("default_water_per_tank") or None, data.get("harvest_date") or None,
+                data.get("80_perc_petal_fall_date") or None, block_season_id,
+            ),
+        )
+        if not cur.fetchone():
+            conn.rollback()
+            return jsonify({"success": False, "message": "This Block Season was closed before the update completed."}), 409
+        conn.commit()
+        return jsonify({"success": True})
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
-    return jsonify({"success": True})
+
+@agri_bp.route("/setup/blockseason/<int:block_season_id>/harvest-status", methods=["POST"])
+@login_required
+def update_block_season_harvest_status(block_season_id):
+    _require_agri_setup_permission()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("is_harvest_fully_sold"), bool):
+        return jsonify({"success": False, "message": "A valid harvest status is required."}), 400
+
+    project_groups = list(current_user.projects or [])
+    if not project_groups:
+        abort(404)
+    placeholders = ",".join("?" for _ in project_groups)
+    conn = create_db_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            f"""
+            SELECT BS.BSIsClosed
+            FROM agr.BlockSeasons BS WITH (UPDLOCK, ROWLOCK)
+            JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            WHERE BS.IdBlockSeason = ?
+              AND PRJ.MainProjectLink IN ({placeholders})
+            """,
+            [block_season_id, *project_groups],
+        )
+        season = cur.fetchone()
+        if not season:
+            abort(404)
+        if season.BSIsClosed:
+            return jsonify({"success": False, "message": "This Block Season is closed. Reopen it before changing harvest status."}), 409
+        cur.execute(
+            """
+            UPDATE agr.BlockSeasons
+            SET BSIsHarvestFullySold = ?, BSModifiedAt = GETDATE()
+            OUTPUT INSERTED.IdBlockSeason
+            WHERE IdBlockSeason = ? AND ISNULL(BSIsClosed, 0) = 0
+            """,
+            (1 if data["is_harvest_fully_sold"] else 0, block_season_id),
+        )
+        if not cur.fetchone():
+            conn.rollback()
+            return jsonify({"success": False, "message": "This Block Season was closed before the update completed."}), 409
+        conn.commit()
+        return jsonify({"success": True, "is_harvest_fully_sold": data["is_harvest_fully_sold"]})
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _set_block_season_closed(block_season_id, is_closed):
+    _require_agri_setup_permission()
+    project_groups = list(current_user.projects or [])
+    if not project_groups:
+        abort(404)
+    placeholders = ",".join("?" for _ in project_groups)
+    conn = create_db_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            f"""
+            SELECT BS.BSIsClosed
+            FROM agr.BlockSeasons BS WITH (UPDLOCK, ROWLOCK)
+            JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            WHERE BS.IdBlockSeason = ?
+              AND PRJ.MainProjectLink IN ({placeholders})
+            """,
+            [block_season_id, *project_groups],
+        )
+        season = cur.fetchone()
+        if not season:
+            abort(404)
+        if bool(season.BSIsClosed) == is_closed:
+            return jsonify({"success": True, "is_closed": is_closed})
+        cur.execute(
+            """
+            UPDATE agr.BlockSeasons
+            SET BSIsClosed = ?, BSModifiedAt = GETDATE()
+            OUTPUT INSERTED.IdBlockSeason
+            WHERE IdBlockSeason = ?
+              AND ISNULL(BSIsClosed, 0) = ?
+            """,
+            (1 if is_closed else 0, block_season_id, 0 if is_closed else 1),
+        )
+        if not cur.fetchone():
+            conn.rollback()
+            return jsonify({"success": False, "message": "The Block Season status changed before this update completed."}), 409
+        conn.commit()
+        return jsonify({"success": True, "is_closed": is_closed})
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@agri_bp.route("/setup/blockseason/<int:block_season_id>/close", methods=["POST"])
+@login_required
+def close_block_season(block_season_id):
+    return _set_block_season_closed(block_season_id, True)
+
+
+@agri_bp.route("/setup/blockseason/<int:block_season_id>/reopen", methods=["POST"])
+@login_required
+def reopen_block_season(block_season_id):
+    return _set_block_season_closed(block_season_id, False)
 
 
 @agri_bp.route('/setup/field', methods=['POST'])

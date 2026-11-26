@@ -37,7 +37,7 @@ GROUP_COLUMNS = {
 GROUP_KEY_COLUMNS = {
     "farm": "COALESCE(C.FarmName, 'Not specified')",
     "project": "COALESCE(C.Project, -1)",
-    "crop": "COALESCE(C.ProjAttrCropId, -1)",
+    "crop": "COALESCE(C.BSCropId, -1)",
     "variety": "COALESCE(C.VarietyDescription, 'Not specified')",
     "group": "COALESCE(C.GroupDescription, 'Not specified')",
     "product_type": "COALESCE(C.StkCrpType, 'Not specified')",
@@ -45,9 +45,9 @@ GROUP_KEY_COLUMNS = {
     "active_ingredient": "COALESCE(C.ChemActIngredient, 'Not specified')",
 }
 PLANT_WEEK_EXPRESSION = """
-    CASE WHEN C.TxDate >= C.SprayPPlantDate
-         THEN DATEDIFF(day, C.SprayPPlantDate, C.TxDate) / 7 + 1
-         ELSE -((DATEDIFF(day, C.TxDate, C.SprayPPlantDate) + 6) / 7)
+    CASE WHEN C.TxDate >= C.BSPlantDate
+         THEN DATEDIFF(day, C.BSPlantDate, C.TxDate) / 7 + 1
+         ELSE -((DATEDIFF(day, C.TxDate, C.BSPlantDate) + 6) / 7)
     END
 """
 
@@ -145,7 +145,7 @@ def _get_filters(request_object):
         "project": _safe_int_values(raw_project),
         "crop": _safe_int_values(_multi_value(request_object, "crop")),
         "variety": _multi_value(request_object, "variety"),
-        "group": _multi_value(request_object, "group"),
+        "group": _safe_int_values(_multi_value(request_object, "group")),
         "product_type": _multi_value(request_object, "product_type"),
         "product": _safe_int_values(_multi_value(request_object, "product")),
     }
@@ -175,7 +175,7 @@ def _build_filter_sql(filters, include_date=True):
     multi_filters = (
         ("farm", "C.FarmName"),
         ("variety", "C.VarietyDescription"),
-        ("group", "C.GroupDescription"),
+        ("group", "C.idGrpTbl"),
         ("product_type", "C.StkCrpType"),
     )
     for name, column in multi_filters:
@@ -191,7 +191,7 @@ def _build_filter_sql(filters, include_date=True):
         params.extend(filters["project"])
     if filters["crop"]:
         placeholders = ",".join("?" for _ in filters["crop"])
-        clauses.append(f"C.ProjAttrCropId IN ({placeholders})")
+        clauses.append(f"C.BSCropId IN ({placeholders})")
         params.extend(filters["crop"])
     if filters["product"]:
         placeholders = ",".join("?" for _ in filters["product"])
@@ -498,11 +498,11 @@ def chemical_analysis_filters():
 
         cursor.execute(
             f"""
-            SELECT DISTINCT C.ProjAttrCropId AS Id, C.CropDescription AS Label,
+            SELECT DISTINCT C.BSCropId AS Id, C.CropDescription AS Label,
                    CRP.CropThemeColor AS Colour
             {BASE_FROM}
-            LEFT JOIN agr.Crop CRP ON CRP.IdCrop = C.ProjAttrCropId
-            WHERE {where} AND C.ProjAttrCropId IS NOT NULL
+            LEFT JOIN agr.Crop CRP ON CRP.IdCrop = C.BSCropId
+            WHERE {where} AND C.BSCropId IS NOT NULL
             ORDER BY C.CropDescription
             """,
             tuple(params),
@@ -535,6 +535,18 @@ def chemical_analysis_filters():
         )
         products = [{"id": int(row.Id), "label": row.Label} for row in cursor.fetchall()]
 
+        cursor.execute(
+            f"""
+            SELECT DISTINCT C.idGrpTbl AS Id,
+                   C.GroupDescription AS Label
+            {BASE_FROM}
+            WHERE {where} AND C.idGrpTbl IS NOT NULL
+            ORDER BY Label
+            """,
+            tuple(params),
+        )
+        groups = [{"id": int(row.Id), "label": row.Label} for row in cursor.fetchall()]
+
         return jsonify({
             "success": True,
             "period": {
@@ -545,7 +557,7 @@ def chemical_analysis_filters():
             "projects": projects,
             "crops": crops,
             "varieties": varieties,
-            "groups": [{"id": "Fertilisers", "label": "Fertilisers"}, {"id": "Chemicals", "label": "Chemicals"}],
+            "groups":  groups,
             "product_types": [
                 {"id": value, "label": value}
                 for value in distinct("C.StkCrpType")
@@ -878,7 +890,7 @@ def chemical_analysis_dashboard():
             time_expression = "C.WeekNo"
         elif chart1_interval == "plant_week":
             time_expression = PLANT_WEEK_EXPRESSION
-            chart1_where += " AND C.SprayPPlantDate IS NOT NULL"
+            chart1_where += " AND C.BSPlantDate IS NOT NULL"
         elif chart1_interval != "daily":
             abort(400, "Invalid graph 1 interval")
         chart1_column = GROUP_COLUMNS.get(chart1_group) if chart1_group != "none" else None
@@ -1055,7 +1067,7 @@ def chemical_analysis_chart_data():
                 time_expression = "C.WeekNo"
             elif interval == "plant_week":
                 time_expression = PLANT_WEEK_EXPRESSION
-                chart_where += " AND C.SprayPPlantDate IS NOT NULL"
+                chart_where += " AND C.BSPlantDate IS NOT NULL"
             elif interval != "daily":
                 return jsonify({"success": False, "message": "Invalid interval"}), 400
             group_expression = GROUP_COLUMNS.get(group_by) if group_by != "none" else None
@@ -1349,7 +1361,7 @@ def _build_drilldown_selection(request_object):
     selection_clauses = [where]
     selection_params = list(params)
     if chart == "1" and request_object.args.get("interval") == "plant_week":
-        selection_clauses.append("C.SprayPPlantDate IS NOT NULL")
+        selection_clauses.append("C.BSPlantDate IS NOT NULL")
 
     if group_by != "none":
         group_value = request_object.args.get("group_value")

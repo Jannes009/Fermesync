@@ -29,6 +29,8 @@ dist/
 
 # ignore tests
 tests/
+!Agri/tests/
+!Agri/tests/test_blockseason_management.py
 
 #ignore data import files
 AgriIntel_Browser_Profile/

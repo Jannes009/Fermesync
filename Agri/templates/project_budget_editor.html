@@ -140,7 +140,7 @@
     <header class="page-heading">
       <div>
         <h1 id="pageTitle">{{ budget.project_name }}</h1>
-        <div class="muted">Project budget editor</div>
+        <div class="muted">BlockSeason budget editor{% if budget.season_year %} · {{ budget.season_year }}{% endif %}</div>
       </div>
       <a class="btn btn-secondary" href="{{ url_for('agri.budgets_overview', tab='projects') }}">Back to projects</a>
     </header>

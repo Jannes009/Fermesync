@@ -56,15 +56,15 @@ def spray_recommendation_budget_summary():
     except ValueError:
         return jsonify({"success": False, "message": "A valid spray date is required."}), 400
 
-    project_values = request.args.getlist("project_ids")
+    project_values = request.args.getlist("block_season_ids")
     try:
-        project_ids = list(dict.fromkeys(int(value) for value in project_values))
+        block_season_ids = list(dict.fromkeys(int(value) for value in project_values))
     except (TypeError, ValueError):
-        return jsonify({"success": False, "message": "Project IDs must be whole numbers."}), 400
-    if not project_ids or any(project_id <= 0 for project_id in project_ids):
-        return jsonify({"success": False, "message": "Select at least one valid project."}), 400
-    if len(project_ids) > 50:
-        return jsonify({"success": False, "message": "Select no more than 50 projects."}), 400
+        return jsonify({"success": False, "message": "BlockSeason IDs must be whole numbers."}), 400
+    if not block_season_ids or any(block_season_id <= 0 for block_season_id in block_season_ids):
+        return jsonify({"success": False, "message": "Select at least one valid BlockSeason."}), 400
+    if len(block_season_ids) > 50:
+        return jsonify({"success": False, "message": "Select no more than 50 BlockSeasons."}), 400
 
     project_groups = list(current_user.projects or [])
     warehouse_ids = list(current_user.warehouses or [])
@@ -74,36 +74,42 @@ def spray_recommendation_budget_summary():
     conn = create_db_connection()
     cursor = conn.cursor()
     try:
-        project_placeholders = ",".join("?" for _ in project_ids)
+        season_placeholders = ",".join("?" for _ in block_season_ids)
         group_placeholders = ",".join("?" for _ in project_groups)
         warehouse_placeholders = ",".join("?" for _ in warehouse_ids)
         cursor.execute(
             f"""
-            SELECT DISTINCT PRJ.ProjectLink, PRJ.ProjectCode, PA.ProjAttrCropId,
-                   PA.ProjAttrHa AS ProjectHa, PA.ProjAttrPlantDate,
+            SELECT BS.IdBlockSeason, BS.BSProjectId AS ProjectLink, PRJ.ProjectCode,
+                   BS.BSSeasonYear, BS.BSCropId, BS.BSHa AS ProjectHa, BS.BSPlantDate,
+                   BS.BSWhseId,
                    B.IdProjectBudget, B.PBBudgetHa, B.PBPlantingDate
             FROM cmn._uvProject PRJ
-            JOIN agr.ProjectAttributes PA ON PA.ProjAttrProjectId = PRJ.ProjectLink
-            LEFT JOIN agr.ProjectBudgets B ON B.PBProjectId = PRJ.ProjectLink
-            WHERE PRJ.ProjectLink IN ({project_placeholders})
+            JOIN agr.BlockSeasons BS ON BS.BSProjectId = PRJ.ProjectLink
+            LEFT JOIN agr.ProjectBudgets B ON B.PBBlockSeasonId = BS.IdBlockSeason
+            WHERE BS.IdBlockSeason IN ({season_placeholders})
               AND PRJ.MainProjectLink IN ({group_placeholders})
-              AND PA.ProjAttrWhseId IN ({warehouse_placeholders})
-              AND PA.ProjAttrIsActive = 1
+              AND BS.BSWhseId IN ({warehouse_placeholders})
+              AND BS.BSIsActive = 1
             """,
-            [*project_ids, *project_groups, *warehouse_ids],
+            [*block_season_ids, *project_groups, *warehouse_ids],
         )
         project_rows = cursor.fetchall()
-        if len({row.ProjectLink for row in project_rows}) != len(project_ids):
+        if {row.IdBlockSeason for row in project_rows} != set(block_season_ids):
             abort(404)
+        if len({row.BSCropId for row in project_rows}) != 1 or len({row.BSWhseId for row in project_rows}) != 1:
+            return jsonify({"success": False, "message": "Selected BlockSeasons must share one crop and warehouse."}), 400
 
         budgets_by_project = {
-            row.ProjectLink: {
+            row.IdBlockSeason: {
+                "block_season_id": row.IdBlockSeason,
+                "project_id": row.ProjectLink,
                 "project_code": row.ProjectCode or str(row.ProjectLink),
-                "crop_id": row.ProjAttrCropId,
+                "season_year": row.BSSeasonYear,
+                "crop_id": row.BSCropId,
                 "project_hectares": float(row.ProjectHa or 0),
                 "budget_id": row.IdProjectBudget,
                 "budget_hectares": effective_budget_hectares(row.PBBudgetHa, row.ProjectHa),
-                "planting_date": row.PBPlantingDate or row.ProjAttrPlantDate,
+                "planting_date": row.PBPlantingDate or row.BSPlantDate,
             }
             for row in project_rows
         }
@@ -111,9 +117,9 @@ def spray_recommendation_budget_summary():
             project["project_hectares"] for project in budgets_by_project.values()
         )
         budget_ids = [
-            project["budget_id"]
-            for project in budgets_by_project.values()
-            if project["budget_id"] is not None
+            season["budget_id"]
+            for season in budgets_by_project.values()
+            if season["budget_id"] is not None
         ]
         budget_lines_by_id = {budget_id: [] for budget_id in budget_ids}
         if budget_ids:
@@ -194,7 +200,7 @@ def spray_recommendation_budget_summary():
                     row.StkCrpType or "Unclassified"
                 )
 
-        for project_id, project in budgets_by_project.items():
+        for block_season_id, project in budgets_by_project.items():
             budget_id = project["budget_id"]
             budget_lines = budget_lines_by_id.get(budget_id, [])
             stored_week_starts = {}
@@ -216,13 +222,13 @@ def spray_recommendation_budget_summary():
             programme_start = calculate_week_start(project["planting_date"], 0)
             if programme_start is None and periods:
                 programme_start = periods[0]["week_start"]
-            project_periods[project_id] = {
+            project_periods[block_season_id] = {
                 "target_period": target_period,
                 "has_budget_for_week": False,
                 "programme_start": programme_start,
             }
             if programme_start is not None:
-                actual_ranges.append((project_id, programme_start.isoformat()))
+                actual_ranges.append((project["project_id"], programme_start.isoformat()))
 
             for line in budget_lines:
                 if line.PBLinStockId is None or line.PBLinRelationalWeek is None:
@@ -258,10 +264,21 @@ def spray_recommendation_budget_summary():
                     product["budget_quantity"] += line_quantity
                     product["budget_cost"] += line_cost
                     product["budgeted_this_week"] = True
-            project_periods[project_id]["has_budget_for_week"] = has_week_budget_lines
-            project_periods[project_id]["has_budget"] = budget_id is not None
+            project_periods[block_season_id]["has_budget_for_week"] = has_week_budget_lines
+            project_periods[block_season_id]["has_budget"] = budget_id is not None
 
-        if project_ids:
+        project_by_link = {}
+        actual_start_by_project = {}
+        for project in budgets_by_project.values():
+            project_by_link.setdefault(project["project_id"], project)
+        for project_id, start_date in actual_ranges:
+            if project_id not in actual_start_by_project or start_date < actual_start_by_project[project_id]:
+                actual_start_by_project[project_id] = start_date
+        actual_ranges = list(actual_start_by_project.items())
+        project_links = list(project_by_link)
+
+        if project_links:
+            project_link_placeholders = ",".join("?" for _ in project_links)
             cursor.execute(
                 f"""
                 SELECT TX.ProjectLink, TX.StockLink,
@@ -273,17 +290,17 @@ def spray_recommendation_budget_summary():
                 FROM cmn._uvStockTransactions TX
                 LEFT JOIN agr.ChemStock CS ON CS.ChemStockLink = TX.StockLink
                 LEFT JOIN cmn._uvUOM UOM ON UOM.idUnits = CS.ChemStockStockingUnitId
-                WHERE TX.ProjectLink IN ({project_placeholders})
+                WHERE TX.ProjectLink IN ({project_link_placeholders})
                   AND TX.TxDate >= ? AND TX.TxDate < ?
                   AND TX.GroupName IN (?, ?)
                 GROUP BY TX.ProjectLink, TX.StockLink
                 """,
-                [*project_ids, week_start.isoformat(), week_end.isoformat(), "Chemicals", "Fertiliser"],
+                [*project_links, week_start.isoformat(), week_end.isoformat(), "Chemicals", "Fertiliser"],
             )
             for row in cursor.fetchall():
                 if row.StockLink is None:
                     continue
-                project = budgets_by_project[row.ProjectLink]
+                project = project_by_link[row.ProjectLink]
                 product = get_product(
                     row.StockLink,
                     row.StockCode,
@@ -326,7 +343,7 @@ def spray_recommendation_budget_summary():
             for row in cursor.fetchall():
                 if row.StockLink is None:
                     continue
-                project = budgets_by_project[row.ProjectId]
+                project = project_by_link[row.ProjectId]
                 stock_id = row.StockLink
                 product = get_product(
                     stock_id,
@@ -357,13 +374,13 @@ def spray_recommendation_budget_summary():
         products.sort(key=lambda product: product["product_description"].lower())
 
         budgeted_projects = sum(
-            1 for project_id in project_ids
-            if project_periods[project_id]["has_budget_for_week"]
+            1 for block_season_id in block_season_ids
+            if project_periods[block_season_id]["has_budget_for_week"]
         )
         projects_without_programme_start = [
-            budgets_by_project[project_id]["project_code"]
-            for project_id in project_ids
-            if project_periods[project_id]["programme_start"] is None
+            budgets_by_project[block_season_id]["project_code"]
+            for block_season_id in block_season_ids
+            if project_periods[block_season_id]["programme_start"] is None
         ]
         return jsonify({
             "success": True,
@@ -374,20 +391,23 @@ def spray_recommendation_budget_summary():
             },
             "projects": [
                 {
-                    "project_id": project_id,
-                    "project_code": budgets_by_project[project_id]["project_code"],
-                    "has_budget": budgets_by_project[project_id]["budget_id"] is not None,
-                    "has_budget_for_week": project_periods[project_id]["has_budget_for_week"],
-                    "has_programme_start": project_periods[project_id]["programme_start"] is not None,
+                    "block_season_id": block_season_id,
+                    "project_id": budgets_by_project[block_season_id]["project_id"],
+                    "project_code": budgets_by_project[block_season_id]["project_code"],
+                    "season_year": budgets_by_project[block_season_id]["season_year"],
+                    "has_budget": budgets_by_project[block_season_id]["budget_id"] is not None,
+                    "has_budget_for_week": project_periods[block_season_id]["has_budget_for_week"],
+                    "has_programme_start": project_periods[block_season_id]["programme_start"] is not None,
                 }
-                for project_id in project_ids
+                for block_season_id in block_season_ids
             ],
+            "actuals_shared_evolution_project": len(project_links) < len(block_season_ids),
             "selected_hectares": selected_hectares,
-            "selected_project_count": len(project_ids),
+            "selected_project_count": len(block_season_ids),
             "budgeted_projects": budgeted_projects,
             "projects_with_budget": sum(
-                1 for project_id in project_ids
-                if budgets_by_project[project_id]["budget_id"] is not None
+                1 for block_season_id in block_season_ids
+                if budgets_by_project[block_season_id]["budget_id"] is not None
             ),
             "projects_without_programme_start": projects_without_programme_start,
             "products": products,
@@ -405,9 +425,9 @@ def spray_recommendation_budget_summary():
     finally:
         conn.close()
 
-@agri_bp.route("/spray-recommendation/methods/<int:project_id>", methods=["GET"])
+@agri_bp.route("/spray-recommendation/methods/<int:block_season_id>", methods=["GET"])
 @login_required
-def methods_for_project(project_id):
+def methods_for_project(block_season_id):
     if "SPRAY_REC_CREATE" not in current_user.permissions:
         abort(403)
 
@@ -418,13 +438,13 @@ def methods_for_project(project_id):
             SELECT DISTINCT
                 SM.IdSprayMethod,
                 SM.SprayMethodName
-            FROM agr.ProjectAttributes PA
+            FROM agr.BlockSeasons BS
             JOIN agr.SprayMethod SM
-                ON SM.SprayMethodFarmId = PA.ProjAttrFarmId
-            WHERE PA.ProjAttrProjectId = ?
-              AND PA.ProjAttrIsActive = 1
+                ON SM.SprayMethodFarmId = BS.BSFarmId
+            WHERE BS.IdBlockSeason = ?
+              AND BS.BSIsActive = 1
             ORDER BY SM.SprayMethodName
-        """, (project_id,))
+        """, (block_season_id,))
 
         methods = [
             {
@@ -544,28 +564,38 @@ def fetch_methods_for_farms():
 def fetch_projects_for_warehouse():
     # Accept optional warehouse_id; if omitted, return projects for current user's warehouses
     warehouse_id = request.args.get("warehouse_id")
+    project_groups = list(current_user.projects or [])
+    if not project_groups:
+        return jsonify({"success": False, "message": "No Evolution projects available for current user", "projects": []}), 400
+    if warehouse_id:
+        try:
+            warehouse_id = int(warehouse_id)
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "message": "A valid warehouse ID is required.", "projects": []}), 400
+        if warehouse_id not in {int(value) for value in current_user.warehouses or []}:
+            abort(404)
 
     conn = create_db_connection()
     cursor = conn.cursor()
 
     if warehouse_id:
         cursor.execute("""
-            SELECT DISTINCT p.ProjectLink, p.ProjectCode, pa.ProjAttrCropId, pa.ProjAttrHa,
-                     c.CropThemeColor, pa.ProjAttrBlockNo, pa.ProjAttrWhseId, pa.ProjAttrFarmId,
-                     pa.ProjAttrDefaultSprayMethodId, pa.ProjAttrDefaultDose,
-                     pa.ProjAttrDefaultWaterPerHa, pa.ProjAttrDefaultWaterPerTank,
-                     pa.ProjAttrFieldId, FLD.FieldDescription AS ProjAttrFieldDescription
+            SELECT BS.IdBlockSeason, BS.BSProjectId AS ProjectLink, p.ProjectCode, BS.BSSeasonYear,
+                   BS.BSCropId, BS.BSHa, c.CropThemeColor, BS.BSBlockNo, BS.BSWhseId,
+                   BS.BSFarmId, BS.BSDefaultSprayMethodId, BS.BSDefaultDose,
+                   BS.BSDefaultWaterPerHa, BS.BSDefaultWaterPerTank,
+                   BS.BSFieldId, FLD.FieldDescription AS FieldDescription
             FROM cmn._uvProject p
-            JOIN agr.ProjectAttributes pa
-                ON pa.ProjAttrProjectId = p.ProjectLink
+            JOIN agr.BlockSeasons BS ON BS.BSProjectId = p.ProjectLink
             LEFT JOIN agr.Crop c
-                ON c.IdCrop = pa.ProjAttrCropId
+                ON c.IdCrop = BS.BSCropId
             LEFT JOIN agr.Field FLD
-                ON FLD.IdField = pa.ProjAttrFieldId
-            WHERE pa.ProjAttrWhseId = ?
-              AND pa.ProjAttrIsActive = 1
-            ORDER BY p.ProjectCode
-        """, (warehouse_id,))
+                ON FLD.IdField = BS.BSFieldId
+            WHERE BS.BSWhseId = ?
+              AND BS.BSIsActive = 1
+              AND p.MainProjectLink IN ({','.join('?' for _ in project_groups)})
+            ORDER BY p.ProjectCode, BS.BSSeasonYear DESC, BS.BSBlockNo
+        """, [warehouse_id, *project_groups])
     else:
         whse_ids = tuple(current_user.warehouses or [])
         if not whse_ids:
@@ -573,42 +603,44 @@ def fetch_projects_for_warehouse():
             return jsonify({"success": False, "message": "No warehouses available for current user", "projects": []}), 400
         placeholders = ','.join('?' for _ in whse_ids)
         cursor.execute(f"""
-            SELECT DISTINCT p.ProjectLink, p.ProjectCode, pa.ProjAttrCropId, pa.ProjAttrHa,
-                     c.CropThemeColor, pa.ProjAttrBlockNo, pa.ProjAttrWhseId, pa.ProjAttrFarmId,
-                     pa.ProjAttrDefaultSprayMethodId, pa.ProjAttrDefaultDose,
-                     pa.ProjAttrDefaultWaterPerHa, pa.ProjAttrDefaultWaterPerTank,
-                     pa.ProjAttrFieldId, FLD.FieldDescription AS ProjAttrFieldDescription
+            SELECT BS.IdBlockSeason, BS.BSProjectId AS ProjectLink, p.ProjectCode, BS.BSSeasonYear,
+                   BS.BSCropId, BS.BSHa, c.CropThemeColor, BS.BSBlockNo, BS.BSWhseId,
+                   BS.BSFarmId, BS.BSDefaultSprayMethodId, BS.BSDefaultDose,
+                   BS.BSDefaultWaterPerHa, BS.BSDefaultWaterPerTank,
+                   BS.BSFieldId, FLD.FieldDescription AS FieldDescription
             FROM cmn._uvProject p
-            JOIN agr.ProjectAttributes pa
-                ON pa.ProjAttrProjectId = p.ProjectLink
+            JOIN agr.BlockSeasons BS ON BS.BSProjectId = p.ProjectLink
             LEFT JOIN agr.Crop c
-                ON c.IdCrop = pa.ProjAttrCropId
+                ON c.IdCrop = BS.BSCropId
             LEFT JOIN agr.Field FLD
-                ON FLD.IdField = pa.ProjAttrFieldId
-            WHERE pa.ProjAttrWhseId IN ({placeholders})
-              AND pa.ProjAttrIsActive = 1
-            ORDER BY p.ProjectCode
-        """, whse_ids)
+                ON FLD.IdField = BS.BSFieldId
+            WHERE BS.BSWhseId IN ({placeholders})
+              AND BS.BSIsActive = 1
+              AND p.MainProjectLink IN ({','.join('?' for _ in project_groups)})
+            ORDER BY p.ProjectCode, BS.BSSeasonYear DESC, BS.BSBlockNo
+        """, [*whse_ids, *project_groups])
 
     rows = cursor.fetchall()
     conn.close()
 
     projects = [
         {
+            "block_season_id": row.IdBlockSeason,
             "project_id": row.ProjectLink,
             "project_code": row.ProjectCode,
-            "proj_attr_crop_id": row.ProjAttrCropId,
-            "proj_attr_ha": float(row.ProjAttrHa or 0),
+            "season_year": row.BSSeasonYear,
+            "crop_id": row.BSCropId,
+            "hectares": float(row.BSHa or 0),
             "crop_theme_color": row.CropThemeColor,
-            "proj_attr_block_no": getattr(row, 'ProjAttrBlockNo', None) if hasattr(row, 'ProjAttrBlockNo') else (row[5] if len(row) > 5 else None),
-            "proj_attr_whse_id": getattr(row, 'ProjAttrWhseId', None) if hasattr(row, 'ProjAttrWhseId') else (row[6] if len(row) > 6 else None),
-            "proj_attr_farm_id": getattr(row, 'ProjAttrFarmId', None) if hasattr(row, 'ProjAttrFarmId') else (row[7] if len(row) > 7 else None),
-            "default_spray_method_id": getattr(row, 'ProjAttrDefaultSprayMethodId', None),
-            "default_dose": getattr(row, 'ProjAttrDefaultDose', None),
-            "default_water_per_ha": getattr(row, 'ProjAttrDefaultWaterPerHa', None),
-            "default_water_per_tank": getattr(row, 'ProjAttrDefaultWaterPerTank', None),
-            "proj_attr_field_id": getattr(row, 'ProjAttrFieldId', None),
-            "proj_attr_field_description": getattr(row, 'ProjAttrFieldDescription', None)
+            "block_no": row.BSBlockNo,
+            "warehouse_id": row.BSWhseId,
+            "farm_id": row.BSFarmId,
+            "default_spray_method_id": row.BSDefaultSprayMethodId,
+            "default_dose": row.BSDefaultDose,
+            "default_water_per_ha": row.BSDefaultWaterPerHa,
+            "default_water_per_tank": row.BSDefaultWaterPerTank,
+            "field_id": row.BSFieldId,
+            "field_description": row.FieldDescription
         }
         for row in rows
     ]
@@ -712,7 +744,10 @@ def submit_spray_recommendation():
         spray_date = data.get('spray_date', datetime.today().date())
         created_by = current_user.id
         scouting_note = data.get('scouting_note')
-        warehouse_id = data.get('warehouse_id', 1)
+        try:
+            warehouse_id = int(data.get("warehouse_id"))
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "message": "A valid warehouse is required."}), 400
         method_id = data.get('method_id')
 
         # if spray_date may be a string from JSON:
@@ -725,17 +760,39 @@ def submit_spray_recommendation():
 
         spray_week = f"{iso_year}-{iso_week:02d}"
 
-        # Extract crop ID from first project (all projects must have same crop now)
-        crop_id = None
-        if projects:
-            first_project_id = projects[0].get('project_id')
-            cursor.execute("""
-                SELECT ProjAttrCropId FROM agr.ProjectAttributes 
-                WHERE ProjAttrProjectId = ? AND ProjAttrIsActive = 1
-            """, first_project_id)
-            crop_row = cursor.fetchone()
-            if crop_row:
-                crop_id = crop_row[0]
+        try:
+            block_season_ids = list(dict.fromkeys(
+                int(project["block_season_id"]) for project in projects
+            ))
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"success": False, "message": "Every selected item must identify a valid BlockSeason."}), 400
+        if len(block_season_ids) != len(projects) or any(value <= 0 for value in block_season_ids):
+            return jsonify({"success": False, "message": "BlockSeason selections must be valid and unique."}), 400
+        if not current_user.projects or not current_user.warehouses:
+            abort(404)
+        season_placeholders = ",".join("?" for _ in block_season_ids)
+        group_placeholders = ",".join("?" for _ in current_user.projects)
+        warehouse_placeholders = ",".join("?" for _ in current_user.warehouses)
+        cursor.execute(
+            f"""
+            SELECT BS.IdBlockSeason, BS.BSProjectId, BS.BSCropId, BS.BSWhseId
+            FROM agr.BlockSeasons BS
+            JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            WHERE BS.IdBlockSeason IN ({season_placeholders})
+              AND BS.BSIsActive = 1
+              AND BS.BSWhseId IN ({warehouse_placeholders})
+              AND PRJ.MainProjectLink IN ({group_placeholders})
+            """,
+            [*block_season_ids, *current_user.warehouses, *current_user.projects],
+        )
+        selected_seasons = cursor.fetchall()
+        if {row.IdBlockSeason for row in selected_seasons} != set(block_season_ids):
+            abort(404)
+        crop_ids = {row.BSCropId for row in selected_seasons}
+        warehouse_ids = {row.BSWhseId for row in selected_seasons}
+        if len(crop_ids) != 1 or warehouse_ids != {warehouse_id}:
+            return jsonify({"success": False, "message": "Selected BlockSeasons must share one crop and the selected warehouse."}), 400
+        crop_id = next(iter(crop_ids))
 
         spray_no = generate_spray_no(cursor)
         # -------------------------------
@@ -803,42 +860,16 @@ def submit_spray_recommendation():
 
             cursor.execute("""
             INSERT INTO agr.SprayProjects (
-                SprayPSprayId,
-                SprayPProjectId,
-                SprayPHa,
-                SprayPWaterPerHa,
-                SprayPTotalWater,
-                SprayPVarietyId,
-                SprayPBlockNo,
-                SprayPPlantDate,
-                SprayPAgriculturist,
-                SprayPProjectManager,
-                SprayPHarvestDate,
-                SprayH80PercPetalFallDate
+                SprayPSprayId, SprayPBlockSeasonId, SprayPHa,
+                SprayPWaterPerHa, SprayPTotalWater
             )
-            SELECT
-                ?,               -- SprayPSprayId
-                ?,               -- SprayPProjectId
-                ?,               -- SprayPHa
-                ?,               -- SprayPWaterPerHa
-                ?,               -- SprayPTotalWater
-                ProjAttrVarietyId,
-                ProjAttrBlockNo,
-                ProjAttrPlantDate,
-                ProjAttrAgriculturist,
-                ProjAttrProjectManager,
-                ProjAttrHarvestDate,
-                ProjAttr80PercPetalFallDate
-            FROM agr.ProjectAttributes
-            WHERE ProjAttrIsActive = 1
-            AND ProjAttrProjectId = ?
+            VALUES (?, ?, ?, ?, ?)
             """,
                 spray_id,
-                p['project_id'],
+                int(p['block_season_id']),
                 to_decimal(p['ha']),
                 to_decimal(p.get('water_per_ha')),
                 to_decimal(p.get('total_water')),
-                p['project_id']
             )
 
 
@@ -988,17 +1019,17 @@ def get_spray_recommendations():
         HEA.SprayHExecutionId,
         HEA.SprayHFinalised,
         HEA.SprayHModifiedAt,
-        BLK.ProjAttrBlockNo,
+        BLK.BSBlockNo,
         FRM.FarmName
     FROM agr.SprayHeader HEA
     LEFT JOIN cmn._uvWarehouses WHSE ON WHSE.WhseLink = HEA.SprayHWhseId
     OUTER APPLY (
-        SELECT STRING_AGG(X.ProjAttrBlockNo, ', ') AS ProjAttrBlockNo
+        SELECT STRING_AGG(X.BSBlockNo, ', ') AS BSBlockNo
         FROM (
-            SELECT DISTINCT PROJ.ProjAttrBlockNo
+            SELECT DISTINCT BS.BSBlockNo
             FROM agr.SprayProjects SPROJ
-            JOIN agr.ProjectAttributes PROJ
-                ON PROJ.ProjAttrProjectId = SPROJ.SprayPProjectId
+            JOIN agr.BlockSeasons BS
+                ON BS.IdBlockSeason = SPROJ.SprayPBlockSeasonId
             WHERE SPROJ.SprayPSprayId = HEA.IdSprayH
         ) X
     ) BLK
@@ -1007,10 +1038,10 @@ def get_spray_recommendations():
         FROM (
             SELECT DISTINCT FRM.FarmName
             FROM agr.SprayProjects SPROJ
-            JOIN agr.ProjectAttributes PROJ
-                ON PROJ.ProjAttrProjectId = SPROJ.SprayPProjectId
+            JOIN agr.BlockSeasons BS
+                ON BS.IdBlockSeason = SPROJ.SprayPBlockSeasonId
             LEFT JOIN agr.Farm FRM
-                ON FRM.IdFarm = PROJ.ProjAttrFarmId
+                ON FRM.IdFarm = BS.BSFarmId
             WHERE SPROJ.SprayPSprayId = HEA.IdSprayH
         ) X
     ) FRM
@@ -1033,7 +1064,7 @@ def get_spray_recommendations():
             "warehouse_id": row.SprayHWhseId,
             "warehouse_name": row.WarehouseName,
             "execution_id": row.SprayHExecutionId,
-            "block_no": row.ProjAttrBlockNo,
+            "block_no": row.BSBlockNo,
             "farm_name": row.FarmName,
             "finalised": bool(row.SprayHFinalised),
             "modified_at": row.SprayHModifiedAt.isoformat() if row.SprayHModifiedAt else None

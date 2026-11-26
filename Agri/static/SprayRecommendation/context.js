@@ -118,7 +118,7 @@ function contextItemsFromRecommendations(records, selectedProjectIds) {
         if (!sprayWeek || !['PER_100L', 'PER_HA'].includes(doseBasis)) return;
 
         (header.projects || []).forEach(project => {
-            const projectId = String(project.project_id);
+            const projectId = String(project.block_season_id);
             if (!selectedProjects.has(projectId)) return;
             const projectHa = Number(project.ha || 0);
 
@@ -147,6 +147,7 @@ function contextItemsFromRecommendations(records, selectedProjectIds) {
                 let item = groupedItems.get(key);
                 if (!item) {
                     item = {
+                        block_season_id: project.block_season_id,
                         project_id: project.project_id,
                         project_name: project.project_name || project.project_code || `Project ${projectId}`,
                         stock_id: stockId,

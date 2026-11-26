@@ -30,13 +30,14 @@ def project_budget_performance(budget_id):
         group_placeholders = ",".join("?" for _ in project_groups)
         cursor.execute(
             f"""
-            SELECT B.IdProjectBudget, B.PBProjectId, B.PBPlantingDate, B.PBBudgetHa,
+            SELECT B.IdProjectBudget, B.PBBlockSeasonId, B.PBPlantingDate, B.PBBudgetHa,
                    PRJ.ProjectName, PRJ.ProjectCode,
-                     PA.ProjAttrPlantDate, PA.ProjAttrHa, PA.ProjAttrCropId, C.CropDescription
+                   BS.BSProjectId, BS.BSSeasonYear, BS.BSPlantDate, BS.BSHa, BS.BSCropId,
+                   C.CropDescription
             FROM agr.ProjectBudgets B
-            JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = B.PBProjectId
-            LEFT JOIN agr.ProjectAttributes PA ON PA.ProjAttrProjectId = B.PBProjectId
-            LEFT JOIN agr.Crop C ON C.IdCrop = PA.ProjAttrCropId
+            JOIN agr.BlockSeasons BS ON BS.IdBlockSeason = B.PBBlockSeasonId
+            JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            LEFT JOIN agr.Crop C ON C.IdCrop = BS.BSCropId
             WHERE B.IdProjectBudget = ?
               AND PRJ.MainProjectLink IN ({group_placeholders})
             """,
@@ -46,8 +47,8 @@ def project_budget_performance(budget_id):
         if not budget:
             abort(404)
 
-        budget_ha = effective_budget_hectares(budget.PBBudgetHa, budget.ProjAttrHa)
-        project_ha = float(budget.ProjAttrHa or 0)
+        budget_ha = effective_budget_hectares(budget.PBBudgetHa, budget.BSHa)
+        project_ha = float(budget.BSHa or 0)
         cursor.execute(
             """
             SELECT CS.ChemStockLink AS StockLink, CSC.StkCrpType, UOM.cUnitCode AS StockingUnitCode
@@ -56,7 +57,7 @@ def project_budget_performance(budget_id):
             LEFT JOIN cmn._uvUOM UOM ON UOM.idUnits = CS.ChemStockStockingUnitId
             WHERE CSC.StkCrpCropId = ?
             """,
-            (budget.ProjAttrCropId,),
+            (budget.BSCropId,),
         )
         crop_products = cursor.fetchall()
         product_types = {
@@ -172,7 +173,7 @@ def project_budget_performance(budget_id):
                   AND TX.GroupName IN (?, ?)
                 GROUP BY BW.RelationalWeek, TX.StockLink
                 """,
-                [*week_params, budget.PBProjectId, "Chemicals", "Fertiliser"],
+                [*week_params, budget.BSProjectId, "Chemicals", "Fertiliser"],
             )
             actual_rows = cursor.fetchall()
             actual_row_count = len(actual_rows)
@@ -292,10 +293,13 @@ def project_budget_performance(budget_id):
         return render_template(
             "budget_performance.html",
             project={
-                "id": budget.PBProjectId,
+                "id": budget.BSProjectId,
+                "project_id": budget.BSProjectId,
+                "block_season_id": budget.PBBlockSeasonId,
+                "season_year": budget.BSSeasonYear,
                 "name": budget.ProjectName or budget.ProjectCode or "-",
                 "crop": budget.CropDescription or "-",
-                "planting_date": _format_date(budget.ProjAttrPlantDate or budget.PBPlantingDate),
+                "planting_date": _format_date(budget.BSPlantDate or budget.PBPlantingDate),
                 "project_hectares": project_ha,
                 "budget_hectares": budget_ha,
             },

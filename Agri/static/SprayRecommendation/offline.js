@@ -1,4 +1,4 @@
-import { db } from '/main_static/offline/db.js?v=61';
+import { db } from '/main_static/offline/db.js?v=62';
 
 const CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 const DEVICE_SETTINGS_KEY = 'agri_device_settings';
@@ -70,15 +70,16 @@ async function readProjects() {
 async function fetchProjects(force = false) {
     const cached = await readProjects();
     const refreshDue = await shouldRefresh('catalog', cached?.refreshed_at, true);
-    const cacheHasFieldData = (cached?.projects || []).length > 0 && cached.projects.every(project =>
-        Object.prototype.hasOwnProperty.call(project, 'proj_attr_field_id') &&
-        Object.prototype.hasOwnProperty.call(project, 'proj_attr_field_description')
+    const cacheHasCurrentBlockSeasonData = (cached?.projects || []).length > 0 && cached.projects.every(project =>
+        Object.prototype.hasOwnProperty.call(project, 'block_season_id') &&
+        Object.prototype.hasOwnProperty.call(project, 'field_id') &&
+        Object.prototype.hasOwnProperty.call(project, 'field_description')
     );
-    if (!force && cached?.projects?.length && !refreshDue && cacheHasFieldData) {
+    if (!force && cached?.projects?.length && !refreshDue && cacheHasCurrentBlockSeasonData) {
         return { projects: cached.projects, refreshed_at: cached.refreshed_at, source: 'cache' };
     }
     if (!navigator.onLine) {
-        return cached
+        return cacheHasCurrentBlockSeasonData
             ? { projects: cached.projects, refreshed_at: cached.refreshed_at, source: 'cache' }
             : { projects: [], refreshed_at: null, source: 'offline' };
     }
@@ -87,14 +88,14 @@ async function fetchProjects(force = false) {
     try {
         response = await fetch('/agri/fetch_projects_for_warehouse', { credentials: 'same-origin' });
     } catch (error) {
-        if (cached?.projects?.length) {
+        if (cacheHasCurrentBlockSeasonData) {
             return { projects: cached.projects, refreshed_at: cached.refreshed_at, source: 'cache' };
         }
         throw error;
     }
     const data = await response.json();
     if (!response.ok || !data.success) {
-        if (cached?.projects?.length) {
+        if (cacheHasCurrentBlockSeasonData) {
             return { projects: cached.projects, refreshed_at: cached.refreshed_at, source: 'cache' };
         }
         throw new Error(data.message || `Unable to fetch projects (${response.status})`);
@@ -179,8 +180,8 @@ async function refreshMethods(force = false) {
 }
 
 function productsForProjects(projects) {
-    const selectedWarehouses = new Set((projects || []).map(project => String(project.proj_attr_whse_id)));
-    const selectedCrops = new Set((projects || []).map(project => String(project.proj_attr_crop_id)));
+    const selectedWarehouses = new Set((projects || []).map(project => String(project.warehouse_id)));
+    const selectedCrops = new Set((projects || []).map(project => String(project.crop_id)));
     return readProducts().then(result => ({
         products: result.products.filter(product =>
             product.warehouse_ids?.some(id => selectedWarehouses.has(String(id))) &&
@@ -229,7 +230,7 @@ async function saveLocalRecommendation(payload, status, response = null, error =
         spray_week: payload.spray_week || null,
         description: payload.spray_description || '',
         warehouse_id: payload.warehouse_id || null,
-        project_ids: (payload.projects || []).map(project => project.project_id),
+        block_season_ids: (payload.projects || []).map(project => project.block_season_id),
         detail: payload,
         error: error ? String(error) : null,
         backend: response || null

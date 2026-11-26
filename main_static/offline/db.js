@@ -78,6 +78,32 @@ db.version(6).stores({
   spray_executions: '[user_id+id], user_id, modified_at'
 });
 
+db.version(7).stores({
+  meta: 'key',
+  outbox: '++id, created_at, retry_count',
+  notifications: 'id, created_at, read',
+  grvDrafts: 'poNumber',
+  spray_projects: 'id, refreshed_at',
+  spray_products: '[catalog_key+stock_id], catalog_key, stock_id, refreshed_at',
+  spray_methods: 'project_id, refreshed_at',
+  spray_recommendations: '[user_id+id], user_id, status, created_at',
+  spray_instructions: null,
+  spray_product_catalog: 'stock_id, refreshed_at',
+  spray_method_catalog: 'farm_id, refreshed_at',
+  spray_executions: '[user_id+id], user_id, modified_at'
+}).upgrade(async transaction => {
+  await transaction.table('spray_projects').clear();
+  await transaction.table('spray_recommendations').toCollection().modify(record => {
+    const projects = record.detail?.projects;
+    if (record.status === 'WAITING_TO_SYNC' &&
+        (!Array.isArray(projects) || projects.some(project => !project.block_season_id))) {
+      record.status = 'FAILED_TO_SYNC';
+      record.error = 'This queued recommendation predates BlockSeason IDs. Recreate it with refreshed BlockSeason data.';
+      record.updated_at = new Date().toISOString();
+    }
+  });
+});
+
 export async function generateNotification(UserId, Title, Message, EntityId, action_url = null) {
     fetch('/inventory/notifications/create_notification', {
         method: 'POST',

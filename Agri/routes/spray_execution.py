@@ -95,12 +95,12 @@ def spray_executions_details():
                     SELECT EXE.IdSprExec, EXE.SprExecDate, EXE.SprExecFinalised,
                            EXE.SprExecModifiedAt, People.PersonName,
                            HEA.IdSprayH, HEA.SprayHNo, HEA.SprayHDescription,
-                           HEA.SprayHWeek, SP.SprayPBlockNo, FRM.FarmName
+                           HEA.SprayHWeek, BS.BSBlockNo, FRM.FarmName
                     FROM agr.SprayExecution EXE
                     JOIN agr.SprayHeader HEA ON HEA.SprayHExecutionId = EXE.IdSprExec
                     JOIN agr.SprayProjects SP ON SP.SprayPSprayId = HEA.IdSprayH
-                    LEFT JOIN agr.ProjectAttributes PA ON PA.ProjAttrProjectId = SP.SprayPProjectId
-                    LEFT JOIN agr.Farm FRM ON FRM.IdFarm = PA.ProjAttrFarmId
+                    LEFT JOIN agr.BlockSeasons BS ON BS.IdBlockSeason = SP.SprayPBlockSeasonId
+                    LEFT JOIN agr.Farm FRM ON FRM.IdFarm = BS.BSFarmId
                     LEFT JOIN agr.People People ON People.IdPerson = EXE.SprExecResponsiblePerson
                     WHERE EXE.IdSprExec IN ({execution_placeholders})
                       AND HEA.SprayHWhseId IN ({warehouse_placeholders})
@@ -117,7 +117,7 @@ def spray_executions_details():
                     for key, value in (
                         ("descriptions", row.SprayHDescription),
                         ("weeks", row.SprayHWeek),
-                        ("blocks", row.SprayPBlockNo),
+                        ("blocks", row.BSBlockNo),
                         ("spray_nos", row.SprayHNo),
                         ("farms", row.FarmName),
                     ):
@@ -423,8 +423,8 @@ def get_responsible_persons(execution_id):
         from agr.SprayExecution EXE
         JOIN agr.SprayHeader HEA on HEA.SprayHExecutionId = EXE.IdSprExec
         JOIN agr.SprayProjects SP ON SP.SprayPSprayId = HEA.IdSprayH
-        JOIN agr.ProjectAttributes PA ON PA.ProjAttrProjectId = SP.SprayPProjectId
-        JOIN agr.FarmPeople FP ON FP.FarmId = PA.ProjAttrFarmId
+        JOIN agr.BlockSeasons BS ON BS.IdBlockSeason = SP.SprayPBlockSeasonId
+        JOIN agr.FarmPeople FP ON FP.FarmId = BS.BSFarmId
         JOIN agr.People P on P.IdPerson = FP.PersonId
         Where PersonSprayExecutionResponsible = 1 and EXE.IdSprExec = ?
     """, execution_id)
