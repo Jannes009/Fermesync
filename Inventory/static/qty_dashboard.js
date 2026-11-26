@@ -9,6 +9,26 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".qty-status-option input").forEach(input => {
         input.addEventListener("change", renderCurrentWarehouseQuantities);
     });
+    document.getElementById("open-stock-list-modal").addEventListener("click", openStockListModal);
+    document.getElementById("close-stock-list-modal").addEventListener("click", closeStockListModal);
+    document.getElementById("cancel-stock-list-modal").addEventListener("click", closeStockListModal);
+    document.getElementById("done-stock-list-pdf").addEventListener("click", closeStockListModal);
+    document.getElementById("stock-list-select-all").addEventListener("click", () => setStockListWarehouseSelection(true));
+    document.getElementById("stock-list-clear-all").addEventListener("click", () => setStockListWarehouseSelection(false));
+    document.getElementById("stock-list-warehouses").addEventListener("change", updateStockListGenerateButton);
+    document.getElementById("generate-stock-list-pdf").addEventListener("click", generateStockListPdf);
+    document.getElementById("generate-another-stock-list").addEventListener("click", returnToStockListSelection);
+    document.getElementById("download-stock-list-pdf").addEventListener("click", () => runStockListPdfAction("download"));
+    document.getElementById("share-stock-list-pdf").addEventListener("click", () => runStockListPdfAction("share"));
+    document.getElementById("print-stock-list-pdf").addEventListener("click", () => runStockListPdfAction("print"));
+    document.querySelectorAll("input[name='stock-list-layout']").forEach(input => {
+        input.addEventListener("change", updateStockListLayoutSelection);
+    });
+    document.getElementById("stockListModal").addEventListener("click", event => {
+        if (event.target.id === "stockListModal") closeStockListModal();
+    });
+    document.getElementById("stockListModal").addEventListener("keydown", handleStockListModalKeydown);
+    window.addEventListener("resize", handleQuantityTableResize);
     loadWarehouseQuantities();
 });
 
@@ -16,7 +36,17 @@ const hiddenWarehouseStorageKey = "qty-hidden-warehouse-columns";
 let hiddenWarehouseIds = readHiddenWarehouseIds();
 let currentWarehouseQtyData = null;
 let currentPeriodKey = null;
+let quantityTableResizeTimer = null;
 const warehouseDetailCache = new Map();
+let stockListPdfBlob = null;
+let stockListPdfFilename = null;
+let stockListGenerating = false;
+let stockListGenerationToken = 0;
+let stockListWarehouseRequestToken = 0;
+let stockListActionInProgress = false;
+let stockListActionToken = 0;
+let stockListReturnFocus = null;
+const stockListObjectUrls = new Set();
 
 function readHiddenWarehouseIds() {
     try {
@@ -80,6 +110,85 @@ function renderCurrentWarehouseQuantities() {
     if (currentWarehouseQtyData) renderWarehouseQuantities(currentWarehouseQtyData);
 }
 
+function handleQuantityTableResize() {
+    window.clearTimeout(quantityTableResizeTimer);
+    quantityTableResizeTimer = window.setTimeout(() => {
+        const header = document.querySelector("#qty-table-head .qty-description");
+        if (header && currentWarehouseQtyData) {
+            sizeDescriptionColumn(header, currentWarehouseQtyData.items);
+        }
+    }, 120);
+}
+
+function sizeDescriptionColumn(header, items) {
+    const textMeasure = document.createElement("span");
+    textMeasure.className = "qty-product-name";
+    Object.assign(textMeasure.style, {
+        position: "fixed",
+        left: "-10000px",
+        top: "0",
+        display: "inline-block",
+        visibility: "hidden",
+        width: "max-content",
+        maxWidth: "none",
+        whiteSpace: "nowrap",
+        overflowWrap: "normal",
+    });
+    document.body.appendChild(textMeasure);
+
+    let longestDescriptionWidth = 0;
+    let longestDescription = "Description";
+    for (const item of items) {
+        const description = item.description || "Unknown product";
+        textMeasure.textContent = description;
+        const descriptionWidth = textMeasure.getBoundingClientRect().width;
+        if (descriptionWidth > longestDescriptionWidth) {
+            longestDescriptionWidth = descriptionWidth;
+            longestDescription = description;
+        }
+    }
+    if (!items.length) {
+        textMeasure.textContent = "Description";
+        longestDescriptionWidth = textMeasure.getBoundingClientRect().width;
+    }
+    textMeasure.remove();
+    longestDescriptionWidth = Math.ceil(longestDescriptionWidth);
+    document.documentElement.style.setProperty("--qty-description-text-width", `${longestDescriptionWidth}px`);
+
+    const contentMeasure = document.createElement("div");
+    contentMeasure.className = "qty-description-content";
+    Object.assign(contentMeasure.style, {
+        position: "fixed",
+        left: "-10000px",
+        top: "0",
+        visibility: "hidden",
+        width: "max-content",
+    });
+    const expander = document.createElement("button");
+    expander.className = "qty-expand";
+    expander.type = "button";
+    expander.textContent = "▶";
+    const productText = document.createElement("span");
+    productText.className = "qty-product-text";
+    productText.style.width = `${longestDescriptionWidth}px`;
+    productText.style.flex = "0 0 auto";
+    const productName = document.createElement("span");
+    productName.className = "qty-product-name";
+    productName.textContent = longestDescription;
+    productText.appendChild(productName);
+    const viewLink = document.createElement("a");
+    viewLink.className = "qty-product-view";
+    contentMeasure.append(expander, productText, viewLink);
+    document.body.appendChild(contentMeasure);
+    const contentWidth = contentMeasure.getBoundingClientRect().width;
+    contentMeasure.remove();
+
+    const cellStyle = getComputedStyle(header);
+    const horizontalPadding = parseFloat(cellStyle.paddingLeft) + parseFloat(cellStyle.paddingRight);
+    const columnWidth = Math.ceil(contentWidth + horizontalPadding);
+    document.documentElement.style.setProperty("--qty-description-column-width", `${columnWidth}px`);
+}
+
 function renderWarehouseQuantities(data) {
     const header = document.getElementById("qty-table-head");
     const body = document.getElementById("qty-table-body");
@@ -94,6 +203,7 @@ function renderWarehouseQuantities(data) {
     descriptionHeader.className = "qty-description";
     descriptionHeader.textContent = "Description";
     header.appendChild(descriptionHeader);
+    sizeDescriptionColumn(descriptionHeader, data.items);
     for (const warehouse of visibleWarehouses) {
         const cell = document.createElement("th");
         const label = document.createElement("span");
@@ -225,7 +335,7 @@ function renderWarehouseQuantities(data) {
                 });
                 const response = await request(`/inventory/qty/detail/${item.stock_id}?${params}`);
                 const result = await response.json();
-                if (!response.ok || !result.success) {
+                if (!response.ok || !result || !result.success) {
                     throw new Error(result.message || "Unable to load warehouse details.");
                 }
                 warehouseDetailCache.set(item.stock_id, result.warehouses || []);
@@ -473,4 +583,351 @@ function statusLabel(status) {
 
 function formatQuantity(value) {
     return Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
+async function openStockListModal() {
+    const modal = document.getElementById("stockListModal");
+    const list = document.getElementById("stock-list-warehouses");
+    const requestToken = ++stockListWarehouseRequestToken;
+    stockListReturnFocus = document.activeElement;
+    clearStockListPdf();
+    showStockListSelectionView();
+    modal.classList.remove("hidden");
+    modal.setAttribute("aria-hidden", "false");
+    list.replaceChildren();
+    list.textContent = "Loading warehouses...";
+    document.getElementById("stock-list-error").hidden = true;
+    document.getElementById("stock-list-ready-feedback").textContent = "";
+    updateStockListGenerateButton();
+    document.getElementById("close-stock-list-modal").focus();
+
+    try {
+        const response = await request("/inventory/qty/warehouses");
+        const result = await response.json().catch(() => null);
+        if (requestToken !== stockListWarehouseRequestToken || modal.classList.contains("hidden")) return;
+        if (!response.ok || !result || !result.success || !Array.isArray(result.warehouses)) {
+            throw new Error((result && result.message) || "Unable to load warehouses.");
+        }
+
+        list.replaceChildren();
+        const visibleIds = currentWarehouseQtyData
+            ? currentWarehouseQtyData.warehouses
+                .filter(warehouse => !hiddenWarehouseIds.has(String(warehouse.WhseLink)))
+                .map(warehouse => String(warehouse.WhseLink))
+            : [];
+        const selectedIds = new Set(visibleIds.length
+            ? visibleIds
+            : result.warehouses.map(warehouse => String(warehouse.WhseLink)));
+
+        for (const warehouse of result.warehouses) {
+            const label = document.createElement("label");
+            label.className = "stock-list-warehouse-option";
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.value = String(warehouse.WhseLink);
+            checkbox.checked = selectedIds.has(checkbox.value);
+            const name = document.createElement("span");
+            name.textContent = `${warehouse.WhseCode} - ${warehouse.WhseDescription}`;
+            label.append(checkbox, name);
+            list.appendChild(label);
+        }
+        if (!result.warehouses.length) {
+            list.textContent = "No warehouses are available to your account.";
+        }
+        updateStockListGenerateButton();
+    } catch (requestError) {
+        if (requestToken !== stockListWarehouseRequestToken || modal.classList.contains("hidden")) return;
+        list.replaceChildren();
+        showStockListError(requestError.message || "Unable to load warehouses.");
+    }
+}
+
+function closeStockListModal() {
+    const modal = document.getElementById("stockListModal");
+    stockListWarehouseRequestToken += 1;
+    stockListGenerationToken += 1;
+    stockListGenerating = false;
+    clearStockListPdf();
+    showStockListSelectionView();
+    modal.classList.add("hidden");
+    modal.setAttribute("aria-hidden", "true");
+    document.getElementById("generate-stock-list-pdf").textContent = "Generate PDF";
+    document.getElementById("generate-stock-list-pdf").removeAttribute("aria-busy");
+    updateStockListGenerateButton();
+    const returnFocus = stockListReturnFocus;
+    stockListReturnFocus = null;
+    if (returnFocus && returnFocus.isConnected) returnFocus.focus();
+}
+
+function handleStockListModalKeydown(event) {
+    if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeStockListModal();
+        return;
+    }
+    if (event.key !== "Tab") return;
+
+    const dialog = document.querySelector("#stockListModal [role='dialog']");
+    const focusable = Array.from(dialog.querySelectorAll(
+        "button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex='-1'])"
+    )).filter(element => !element.closest("[hidden]"));
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+    }
+}
+
+function showStockListSelectionView() {
+    document.getElementById("stockListSelectionView").hidden = false;
+    document.getElementById("stockListReadyView").hidden = true;
+}
+
+function setStockListWarehouseSelection(selected) {
+    document.querySelectorAll("#stock-list-warehouses input[type='checkbox']").forEach(checkbox => {
+        checkbox.checked = selected;
+    });
+    updateStockListGenerateButton();
+}
+
+function updateStockListGenerateButton() {
+    const checkboxes = Array.from(document.querySelectorAll("#stock-list-warehouses input[type='checkbox']"));
+    const selectedCount = checkboxes.filter(checkbox => checkbox.checked).length;
+    document.getElementById("stock-list-selected-count").textContent =
+        `${selectedCount} warehouse${selectedCount === 1 ? "" : "s"} selected`;
+    checkboxes.forEach(checkbox => {
+        checkbox.closest(".stock-list-warehouse-option").classList.toggle("is-selected", checkbox.checked);
+    });
+    document.getElementById("generate-stock-list-pdf").disabled = selectedCount === 0 || stockListGenerating;
+}
+
+function updateStockListLayoutSelection() {
+    document.querySelectorAll(".stock-list-layout-option").forEach(option => {
+        const radio = option.querySelector("input[type='radio']");
+        option.classList.toggle("is-selected", radio.checked);
+    });
+}
+
+function showStockListError(message) {
+    const error = document.getElementById("stock-list-error");
+    error.textContent = message;
+    error.hidden = false;
+}
+
+function setStockListReadyFeedback(message) {
+    document.getElementById("stock-list-ready-feedback").textContent = message;
+}
+
+function clearStockListPdf() {
+    stockListPdfBlob = null;
+    stockListPdfFilename = null;
+    stockListActionToken += 1;
+    stockListActionInProgress = false;
+    document.querySelectorAll(".stock-list-ready-actions button").forEach(button => {
+        button.disabled = false;
+    });
+}
+
+function returnToStockListSelection() {
+    clearStockListPdf();
+    setStockListReadyFeedback("");
+    showStockListSelectionView();
+    updateStockListGenerateButton();
+    document.getElementById("generate-stock-list-pdf").focus();
+}
+
+async function generateStockListPdf() {
+    if (stockListGenerating) return;
+    const button = document.getElementById("generate-stock-list-pdf");
+    const selectedIds = Array.from(
+        document.querySelectorAll("#stock-list-warehouses input[type='checkbox']:checked"),
+        checkbox => Number(checkbox.value)
+    );
+    if (!selectedIds.length) {
+        showStockListError("Select at least one warehouse.");
+        return;
+    }
+    const layoutInput = document.querySelector("input[name='stock-list-layout']:checked");
+    if (!layoutInput) {
+        showStockListError("Choose a PDF layout.");
+        return;
+    }
+
+    stockListGenerating = true;
+    const generationToken = ++stockListGenerationToken;
+    button.textContent = "Generating...";
+    button.setAttribute("aria-busy", "true");
+    document.getElementById("stock-list-error").hidden = true;
+    updateStockListGenerateButton();
+    try {
+        const response = await request("/inventory/qty/stock-list.pdf", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({warehouse_ids: selectedIds, layout: layoutInput.value}),
+        });
+        const contentType = response.headers.get("Content-Type") || "";
+        if (!response.ok || !contentType.includes("application/pdf")) {
+            let message = "Could not generate the stock list PDF.";
+            if (contentType.includes("application/json")) {
+                const result = await response.json().catch(() => null);
+                message = (result && result.message) || message;
+            } else if (response.redirected) {
+                message = "Your session may have expired. Sign in again and retry.";
+            }
+            throw new Error(message);
+        }
+
+        const blob = await response.blob();
+        if (generationToken !== stockListGenerationToken) return;
+        const contentDisposition = response.headers.get("Content-Disposition") || "";
+        const filenameMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
+        stockListPdfBlob = blob;
+        stockListPdfFilename = filenameMatch ? filenameMatch[1] : "Warehouse_Stock_List.pdf";
+        document.getElementById("stockListSelectionView").hidden = true;
+        document.getElementById("stockListReadyView").hidden = false;
+        setStockListReadyFeedback("");
+        document.getElementById("download-stock-list-pdf").focus();
+    } catch (error) {
+        if (generationToken === stockListGenerationToken) {
+            showStockListError(error.message || "Could not generate the stock list PDF.");
+        }
+    } finally {
+        if (generationToken === stockListGenerationToken) {
+            stockListGenerating = false;
+            button.textContent = "Generate PDF";
+            button.removeAttribute("aria-busy");
+            updateStockListGenerateButton();
+        }
+    }
+}
+
+async function runStockListPdfAction(action) {
+    if (stockListActionInProgress || !stockListPdfBlob || !stockListPdfFilename) return;
+    stockListActionInProgress = true;
+    const actionToken = ++stockListActionToken;
+    const actionButtons = Array.from(document.querySelectorAll(".stock-list-ready-actions button"));
+    actionButtons.forEach(button => { button.disabled = true; });
+    try {
+        let feedback = "";
+        if (action === "download") {
+            downloadStockListPdf(stockListPdfBlob, stockListPdfFilename);
+            feedback = "The PDF download has started.";
+        } else if (action === "share") {
+            feedback = await shareStockListPdf(stockListPdfBlob, stockListPdfFilename);
+        } else if (action === "print") {
+            feedback = printStockListPdf(stockListPdfBlob, stockListPdfFilename);
+        }
+        if (feedback && actionToken === stockListActionToken) setStockListReadyFeedback(feedback);
+    } catch (error) {
+        if (actionToken === stockListActionToken) {
+            setStockListReadyFeedback(error.message || "The PDF action could not be completed.");
+        }
+    } finally {
+        if (actionToken === stockListActionToken) {
+            stockListActionInProgress = false;
+            actionButtons.forEach(button => { button.disabled = false; });
+        }
+    }
+}
+
+async function shareStockListPdf(blob, filename) {
+    if (typeof File === "undefined" || !navigator.share || !navigator.canShare) {
+        return "File sharing is not available in this browser. Download the PDF to share it through your preferred app.";
+    }
+    const file = new File([blob], filename, {type: "application/pdf"});
+    let canShareFile = false;
+    try {
+        canShareFile = navigator.canShare({files: [file]});
+    } catch (_) {
+        canShareFile = false;
+    }
+    if (!canShareFile) {
+        return "File sharing is not available in this browser. Download the PDF to share it through your preferred app.";
+    }
+    try {
+        await navigator.share({files: [file], title: "Warehouse Stock List"});
+        return "The PDF was shared.";
+    } catch (error) {
+        if (error && error.name === "AbortError") return "";
+        throw error;
+    }
+}
+
+function printStockListPdf(blob, filename) {
+    const printWindow = window.open("about:blank", "_blank");
+    if (!printWindow) {
+        downloadStockListPdf(blob, filename);
+        return "Your browser blocked the print window, so the PDF was downloaded instead.";
+    }
+
+    const objectUrl = createStockListObjectUrl(blob);
+    let cleanupTimer;
+    let cleanedUp = false;
+    const cleanup = () => {
+        if (cleanedUp) return;
+        cleanedUp = true;
+        window.clearInterval(cleanupTimer);
+        printWindow.removeEventListener("load", onLoad);
+        printWindow.removeEventListener("afterprint", cleanup);
+        revokeStockListObjectUrl(objectUrl);
+    };
+    const fallbackToDownload = () => {
+        cleanup();
+        if (!printWindow.closed) printWindow.close();
+        downloadStockListPdf(blob, filename);
+        setStockListReadyFeedback("This browser could not open the print view. The PDF was downloaded instead.");
+    };
+    const onLoad = () => {
+        try {
+            if (typeof printWindow.print !== "function") {
+                fallbackToDownload();
+                return;
+            }
+            printWindow.focus();
+            printWindow.addEventListener("afterprint", cleanup, {once: true});
+            printWindow.print();
+        } catch (_) {
+            fallbackToDownload();
+        }
+    };
+
+    printWindow.addEventListener("load", onLoad, {once: true});
+    cleanupTimer = window.setInterval(() => {
+        if (printWindow.closed) cleanup();
+    }, 1000);
+    try {
+        printWindow.location.replace(objectUrl);
+    } catch (_) {
+        fallbackToDownload();
+        return "The print view could not be opened. The PDF was downloaded instead.";
+    }
+    return "The PDF opened in a new tab. Use the browser print controls to print it.";
+}
+
+function downloadStockListPdf(blob, filename) {
+    const objectUrl = createStockListObjectUrl(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => revokeStockListObjectUrl(objectUrl), 1000);
+}
+
+function createStockListObjectUrl(blob) {
+    const objectUrl = URL.createObjectURL(blob);
+    stockListObjectUrls.add(objectUrl);
+    return objectUrl;
+}
+
+function revokeStockListObjectUrl(objectUrl) {
+    if (!stockListObjectUrls.delete(objectUrl)) return;
+    URL.revokeObjectURL(objectUrl);
 }

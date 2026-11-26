@@ -70,7 +70,24 @@
   }
   .qty-filters button:hover { background: var(--button-hover); }
   .qty-view-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.25rem; padding: 0.75rem 0; }
-  .qty-search { flex: 1 1 250px; max-width: 390px; }
+  .qty-search-actions { display: flex; flex: 1 1 400px; align-items: flex-end; gap: 0.55rem; min-width: 0; }
+  .qty-search { max-width: 390px; min-width: 0; }
+  .qty-stock-list-button {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 36px;
+    padding: 0.4rem 0.7rem;
+    border: 1px solid var(--input-border);
+    border-radius: 5px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .qty-stock-list-button:hover { border-color: var(--button-bg); background: var(--form-bg); }
   .qty-view-options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.25rem; }
   .qty-availability-filter { display: grid; gap: 0.25rem; color: var(--secondary-text); font-size: 0.78rem; font-weight: 600; }
   .qty-availability-filter select { min-height: 34px; padding: 0.35rem 0.55rem; border: 1px solid var(--input-border); border-radius: 4px; background: var(--form-bg); color: var(--primary-text); }
@@ -140,7 +157,7 @@
   min-width: 100%;
 }
   .qty-table thead th:first-child { z-index: 3; background: var(--table-header-bg); }
-  .qty-table .qty-description { min-width: 240px; }
+  .qty-table .qty-description { width: var(--qty-description-column-width, auto); min-width: 0; }
   .qty-warehouse-heading { display: grid; gap: 0.15rem; min-width: 100px; }
   .qty-warehouse-heading small { color: var(--secondary-text); font-size: 0.72rem; font-weight: 400; }
 .qty-table > tbody > tr.qty-summary-row:hover > td,
@@ -148,9 +165,19 @@
   background: var(--table-row-hover);
 }
   .qty-description-content { display: flex; align-items: center; gap: 0.5rem; }
-  .qty-product-text { display: grid; gap: 0.12rem; min-width: 0; }
+  .qty-product-text { display: grid; gap: 0.12rem; min-width: 0; max-width: var(--qty-description-text-width, none); }
   .qty-product-name { color: var(--primary-text); font-size: 0.94rem; font-weight: 700; line-height: 1.25; }
-  .qty-active-ingredient { color: var(--secondary-text); font-size: 0.76rem; font-weight: 400; line-height: 1.25; }
+  .qty-active-ingredient {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--secondary-text);
+    font-size: 0.76rem;
+    font-weight: 400;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .qty-product-view { display: inline-flex; flex: 0 0 28px; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 4px; color: var(--button-bg); text-decoration: none; }
   .qty-product-view:hover { background: var(--table-row-hover); color: var(--button-hover); }
   .qty-product-view { display: inline-flex; flex: 0 0 28px; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 4px; color: var(--button-bg); text-decoration: none; }
@@ -260,6 +287,112 @@
   }
   .modal-body { background: var(--container-bg); }
   .qty-message { padding: 1.5rem; color: var(--secondary-text); text-align: center; }
+  .stock-list-modal-content {
+    display: flex;
+    flex-direction: column;
+    width: min(560px, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+  }
+  .stock-list-modal-content .modal-header { flex: 0 0 auto; margin: 0; }
+  .stock-list-modal-body { overflow-y: auto; padding: 0.75rem 1rem 1rem; }
+  .stock-list-section { padding: 0.15rem 0 0.8rem; }
+  .stock-list-section + .stock-list-section { padding-top: 0.75rem; border-top: 1px solid var(--table-border); }
+  .stock-list-section h3 { margin: 0 0 0.2rem; color: var(--primary-text); font-size: 0.92rem; }
+  .stock-list-section-description { margin: 0 0 0.55rem; color: var(--secondary-text); font-size: 0.8rem; line-height: 1.4; }
+  .stock-list-selection-tools { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 0.5rem; }
+  .stock-list-selected-count { margin-left: auto; color: var(--secondary-text); font-size: 0.76rem; font-variant-numeric: tabular-nums; }
+  .stock-list-selection-tools button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--button-bg);
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  .stock-list-warehouses {
+    display: grid;
+    gap: 0.2rem;
+    max-height: min(190px, 28vh);
+    overflow-y: auto;
+    padding: 0.2rem;
+    border: 1px solid var(--table-border);
+    border-radius: 6px;
+  }
+  .stock-list-warehouse-option {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-height: 34px;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: var(--primary-text);
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  .stock-list-warehouse-option:hover { background: var(--form-bg); }
+  .stock-list-warehouse-option.is-selected { border-color: var(--input-border); background: var(--form-bg); }
+  .stock-list-warehouse-option input { accent-color: var(--button-bg); }
+  .stock-list-warehouse-option span { overflow-wrap: anywhere; }
+  .stock-list-layout-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
+  .stock-list-layout-option {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: start;
+    gap: 0.4rem 0.5rem;
+    padding: 0.6rem;
+    border: 1px solid var(--input-border);
+    border-radius: 6px;
+    background: var(--container-bg);
+    cursor: pointer;
+  }
+  .stock-list-layout-option.is-selected { border-color: var(--button-bg); background: var(--form-bg); }
+  .stock-list-layout-option input { grid-row: span 2; margin: 0.15rem 0 0; accent-color: var(--button-bg); }
+  .stock-list-layout-option strong { color: var(--primary-text); font-size: 0.78rem; line-height: 1.3; }
+  .stock-list-layout-option span { color: var(--secondary-text); font-size: 0.72rem; line-height: 1.4; }
+  .stock-list-error { margin: 0.5rem 0 0; color: #b42318; font-size: 0.8rem; }
+  .stock-list-error[hidden] { display: none; }
+  .stock-list-modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.55rem;
+    padding-top: 0.85rem;
+  }
+  .stock-list-modal-footer button {
+    min-height: 34px;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--input-border);
+    border-radius: 5px;
+    background: var(--container-bg);
+    color: var(--primary-text);
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+  .stock-list-modal-footer .stock-list-generate {
+    border-color: var(--button-bg);
+    background: var(--button-bg);
+    color: var(--button-text);
+    font-weight: 600;
+  }
+  .stock-list-modal-footer button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .stock-list-ready { padding: 1rem; }
+  .stock-list-ready-message { margin: 0 0 0.25rem; color: var(--primary-text); font-size: 0.95rem; font-weight: 700; }
+  .stock-list-ready-hint { margin: 0; color: var(--secondary-text); font-size: 0.8rem; }
+  .stock-list-ready-feedback { min-height: 1.2em; margin: 0.75rem 0 0; color: var(--secondary-text); font-size: 0.8rem; }
+  .stock-list-ready-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.8rem; }
+  .stock-list-ready-actions button {
+    min-height: 34px;
+    padding: 0.4rem 0.7rem;
+    border: 1px solid var(--input-border);
+    border-radius: 5px;
+    background: var(--container-bg);
+    color: var(--primary-text);
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  .stock-list-ready-actions .stock-list-download { border-color: var(--button-bg); background: var(--button-bg); color: var(--button-text); font-weight: 600; }
+  .stock-list-ready-actions button:disabled { opacity: 0.55; cursor: wait; }
   @media (max-width: 640px) {
     .qty-page { padding: 0.65rem; }
     .qty-heading { align-items: stretch; }
@@ -268,14 +401,15 @@
     .qty-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .qty-filters button { grid-column: 1 / -1; }
     .qty-view-filters { align-items: stretch; }
+    .qty-search-actions { flex-basis: 100%; flex-wrap: wrap; }
     .qty-search { flex-basis: 100%; max-width: none; }
-    .qty-view-options { width: 100%; align-items: flex-start; flex-direction: column; }
+    .qty-stock-list-button { margin-left: auto; }
     .qty-view-options { width: 100%; align-items: flex-start; flex-direction: column; }
     .qty-status-filters { gap: 0.45rem 0.65rem; }
     .qty-status-filters legend { flex-basis: 100%; }
     .qty-table-scroll { max-height: calc(100vh - 310px); overflow-x: auto; }
     .qty-table { width: 100%; min-width: 100%; table-layout: fixed; }
-    .qty-table .qty-description { width: 50%; min-width: 0; }
+    .qty-table .qty-description { width: 50% !important; min-width: 0; }
     .qty-table th:not(:first-child), .qty-table td:not(:first-child) {
       width: 50%;
       min-width: 100px;
@@ -290,6 +424,8 @@
     .qty-product-name { font-size: 0.84rem; overflow-wrap: anywhere; }
     .qty-active-ingredient { font-size: 0.7rem; overflow-wrap: anywhere; }
     .qty-expand, .qty-product-view { flex-basis: 24px; width: 24px; height: 26px; }
+    .stock-list-layout-options { grid-template-columns: 1fr; }
+    .stock-list-modal-footer { flex-wrap: wrap; }
   }
 </style>
 
@@ -314,7 +450,10 @@
   </header>
 
   <div class="qty-view-filters">
-    <label class="qty-search">Search <input id="qty-search" type="search" placeholder="Description or active ingredient"></label>
+    <div class="qty-search-actions">
+      <label class="qty-search">Search <input id="qty-search" type="search" placeholder="Description or active ingredient"></label>
+      <button type="button" class="qty-stock-list-button" id="open-stock-list-modal"><i class="fas fa-print" aria-hidden="true"></i> Print Stock List</button>
+    </div>
     <div class="qty-view-options">
       <label class="qty-availability-filter">Availability in shown warehouses
         <select id="qty-availability-filter">
@@ -359,6 +498,62 @@
     </div>
     <div id="ibtModalBody" class="modal-body" style="padding: 0; overflow: auto; max-height: calc(100vh - 140px);"></div>
   </div>
+</div>
+
+<div id="stockListModal" class="modal hidden" aria-hidden="true">
+  <section class="modal-content stock-list-modal-content" role="dialog" aria-modal="true" aria-labelledby="stock-list-modal-title">
+    <header class="modal-header">
+      <h2 id="stock-list-modal-title">Print Stock List</h2>
+      <button type="button" id="close-stock-list-modal" aria-label="Close">&times;</button>
+    </header>
+    <div id="stockListSelectionView" class="stock-list-modal-body">
+      <section class="stock-list-section" aria-labelledby="stock-list-warehouse-heading">
+        <h3 id="stock-list-warehouse-heading">Select Warehouses</h3>
+        <p class="stock-list-section-description">Choose the warehouses to include in this stock list.</p>
+        <div class="stock-list-selection-tools">
+          <button type="button" id="stock-list-select-all">Select All</button>
+          <button type="button" id="stock-list-clear-all">Clear All</button>
+          <span id="stock-list-selected-count" class="stock-list-selected-count" aria-live="polite">0 warehouses selected</span>
+        </div>
+        <div id="stock-list-warehouses" class="stock-list-warehouses" aria-label="Available warehouses" aria-live="polite"></div>
+      </section>
+      <section class="stock-list-section" aria-labelledby="stock-list-layout-heading">
+        <h3 id="stock-list-layout-heading">PDF Layout</h3>
+        <p class="stock-list-section-description">Choose how the selected warehouse quantities should be presented.</p>
+        <div class="stock-list-layout-options" role="radiogroup" aria-label="PDF layout">
+          <label class="stock-list-layout-option is-selected">
+            <input type="radio" name="stock-list-layout" value="combined" checked>
+            <strong>Combined Comparison Table</strong>
+            <span>Show each product once, with a separate quantity column for each selected warehouse.</span>
+          </label>
+          <label class="stock-list-layout-option">
+            <input type="radio" name="stock-list-layout" value="separate">
+            <strong>Separate Warehouse Lists</strong>
+            <span>Show a separate product list for each selected warehouse.</span>
+          </label>
+        </div>
+      </section>
+      <p id="stock-list-error" class="stock-list-error" role="alert" hidden></p>
+      <footer class="stock-list-modal-footer">
+        <button type="button" id="cancel-stock-list-modal">Cancel</button>
+        <button type="button" class="stock-list-generate" id="generate-stock-list-pdf" disabled>Generate PDF</button>
+      </footer>
+    </div>
+    <div id="stockListReadyView" class="stock-list-ready" hidden>
+      <p class="stock-list-ready-message">Your stock list is ready.</p>
+      <p class="stock-list-ready-hint">Choose an action for the generated PDF.</p>
+      <p id="stock-list-ready-feedback" class="stock-list-ready-feedback" role="status" aria-live="polite"></p>
+      <div class="stock-list-ready-actions">
+        <button type="button" id="download-stock-list-pdf" class="stock-list-download"><i class="fas fa-download" aria-hidden="true"></i> Download PDF</button>
+        <button type="button" id="share-stock-list-pdf"><i class="fas fa-share-alt" aria-hidden="true"></i> Share PDF</button>
+        <button type="button" id="print-stock-list-pdf"><i class="fas fa-print" aria-hidden="true"></i> Print PDF</button>
+      </div>
+      <div class="stock-list-ready-actions">
+        <button type="button" id="generate-another-stock-list">Generate another</button>
+        <button type="button" id="done-stock-list-pdf">Done</button>
+      </div>
+    </div>
+  </section>
 </div>
 
 <script src="{{ url_for('agri.static', filename='suggested_order.js') }}?v={{ filemtime('agri', 'suggested_order.js') }}"></script>

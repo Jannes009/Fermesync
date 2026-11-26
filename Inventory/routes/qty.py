@@ -1,10 +1,15 @@
 from Inventory.routes import inventory_bp
 from Core.auth import create_db_connection, close_db_connection
 from flask_login import login_required, current_user
-from flask import request, jsonify, render_template, abort
-from datetime import datetime, timedelta
+from flask import request, jsonify, render_template, abort, current_app, send_file
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from base64 import b64encode
+from io import BytesIO
+from pathlib import Path
 import json
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import sync_playwright
 
 @inventory_bp.route("/qty")
 @login_required
@@ -143,6 +148,233 @@ def inventory_qty_data():
         return jsonify({"success": False, "message": "Unable to load warehouse quantities."}), 500
     finally:
         close_db_connection(conn)
+
+
+@inventory_bp.route("/qty/warehouses", methods=["GET"])
+@login_required
+def inventory_qty_warehouses():
+    if "WHSE_QTYS" not in current_user.permissions:
+        abort(403)
+
+    if not current_user.warehouses:
+        return jsonify({"success": True, "warehouses": []})
+    warehouses = get_warehouse_list()
+    if not warehouses:
+        current_app.logger.error("Could not load accessible warehouses for the stock list selector")
+        return jsonify({"success": False, "message": "Unable to load your accessible warehouses."}), 503
+    return jsonify({"success": True, "warehouses": warehouses})
+
+
+@inventory_bp.route("/qty/stock-list.pdf", methods=["POST"])
+@login_required
+def inventory_qty_stock_list_pdf():
+    if "WHSE_QTYS" not in current_user.permissions:
+        abort(403)
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("warehouse_ids"), list):
+        return jsonify({"success": False, "message": "Select at least one warehouse."}), 400
+
+    layout = payload.get("layout")
+    if not isinstance(layout, str) or layout not in {"combined", "separate"}:
+        return jsonify({"success": False, "message": "Choose a valid PDF layout."}), 400
+
+    requested_ids = payload["warehouse_ids"]
+    if not requested_ids or any(type(warehouse_id) is not int for warehouse_id in requested_ids):
+        return jsonify({"success": False, "message": "Select at least one valid warehouse."}), 400
+    requested_ids = list(dict.fromkeys(requested_ids))
+
+    if not current_user.warehouses:
+        return jsonify({"success": False, "message": "You do not have access to any warehouses."}), 403
+    accessible_warehouses = [
+        {
+            **warehouse,
+            "WhseDescription": warehouse.get("WhseDescription") or warehouse.get("WhseCode") or "Warehouse",
+        }
+        for warehouse in get_warehouse_list()
+    ]
+    if not accessible_warehouses:
+        current_app.logger.error("Could not verify accessible warehouses for the stock list request")
+        return jsonify({"success": False, "message": "Unable to verify your warehouse access."}), 503
+    accessible_by_id = {int(warehouse["WhseLink"]): warehouse for warehouse in accessible_warehouses}
+    if any(warehouse_id not in accessible_by_id for warehouse_id in requested_ids):
+        return jsonify({"success": False, "message": "One or more selected warehouses are not available to your account."}), 403
+
+    warehouses = [accessible_by_id[warehouse_id] for warehouse_id in requested_ids]
+    placeholders = ",".join("?" for _ in requested_ids)
+    conn = create_db_connection()
+    if not conn:
+        return jsonify({"success": False, "message": "Unable to connect to the inventory database."}), 500
+
+    try:
+        cursor = conn.cursor()
+        cursor.execute(f"""
+            SELECT
+                QTY.StockLink,
+                QTY.StockDescription,
+                QTY.StockingUnitId,
+                QTY.StockingUnitCode,
+                QTY.WhseLink,
+                ISNULL(QTY.QtyOnHand, 0) AS QtyOnHand
+            FROM stk._uvInventoryQty QTY
+            WHERE QTY.WhseLink IN ({placeholders})
+            ORDER BY QTY.StockDescription, QTY.StockingUnitCode, QTY.WhseLink
+        """, tuple(requested_ids))
+
+        products_by_stock = {}
+        for row in cursor.fetchall():
+            stock_link = int(row.StockLink)
+            unit_key = (
+                ("id", int(row.StockingUnitId))
+                if row.StockingUnitId is not None
+                else ("code", row.StockingUnitCode or "")
+            )
+            product = products_by_stock.setdefault(stock_link, {
+                "description": row.StockDescription or "",
+                "quantities": {},
+            })
+            warehouse_id = int(row.WhseLink)
+            quantity = float(row.QtyOnHand or 0)
+            warehouse_quantity = product["quantities"].get(warehouse_id)
+            if warehouse_quantity is None:
+                product["quantities"][warehouse_id] = {
+                    "quantity": quantity,
+                    "unit_key": unit_key,
+                }
+            else:
+                warehouse_quantity["quantity"] += quantity
+                if warehouse_quantity["unit_key"] != unit_key:
+                    warehouse_quantity["unit_key"] = None
+
+        products = []
+        for stock_link, product in products_by_stock.items():
+            quantities_by_warehouse = product["quantities"]
+            selected_quantities = [
+                quantities_by_warehouse.get(int(warehouse["WhseLink"]))
+                for warehouse in warehouses
+            ]
+            unit_keys = {
+                quantity["unit_key"]
+                for quantity in selected_quantities
+                if quantity is not None and quantity["unit_key"] is not None
+            }
+            has_mixed_units = any(
+                quantity is not None and quantity["unit_key"] is None
+                for quantity in selected_quantities
+            )
+            total = (
+                format_qty(sum(quantity["quantity"] for quantity in selected_quantities if quantity is not None))
+                if not has_mixed_units and len(unit_keys) <= 1
+                else None
+            )
+            products.append({
+                "stock_id": stock_link,
+                "description": product["description"],
+                "quantities": [
+                    format_qty(quantity["quantity"]) if quantity is not None else None
+                    for quantity in selected_quantities
+                ],
+                "total": total,
+            })
+        products.sort(key=lambda product: (product["description"].casefold(), product["stock_id"]))
+        warehouse_sections = []
+        for warehouse in warehouses:
+            warehouse_id = int(warehouse["WhseLink"])
+            warehouse_products = [
+                {
+                    "description": product["description"],
+                    "quantity": format_qty(product["quantities"][warehouse_id]["quantity"]),
+                }
+                for product in products_by_stock.values()
+                if warehouse_id in product["quantities"]
+            ]
+            warehouse_products.sort(key=lambda product: product["description"].casefold())
+            warehouse_sections.append({
+                "name": warehouse["WhseDescription"],
+                "code": warehouse["WhseCode"],
+                "products": warehouse_products,
+            })
+    except Exception:
+        current_app.logger.exception("Warehouse stock list query failed")
+        return jsonify({"success": False, "message": "Unable to retrieve current warehouse stock."}), 500
+    finally:
+        close_db_connection(conn)
+
+    column_widths, landscape, table_font_size = _stock_list_page_layout(warehouses, layout)
+    estimated_width = sum(column_widths)
+    logo_path = Path(current_app.static_folder) / "icons" / "HorizontalLogoAndText.svg"
+    try:
+        logo_data_uri = "data:image/svg+xml;base64," + b64encode(logo_path.read_bytes()).decode("ascii")
+    except OSError:
+        current_app.logger.exception("FermeSync report logo could not be loaded")
+        return jsonify({"success": False, "message": "Unable to load the report logo."}), 500
+    generated_at = datetime.now().astimezone().strftime("%d %b %Y, %H:%M")
+    report_html = render_template(
+        "warehouse_stock_list_pdf.html",
+        logo_data_uri=logo_data_uri,
+        generated_at=generated_at,
+        layout=layout,
+        warehouses=warehouses,
+        products=products,
+        warehouse_sections=warehouse_sections,
+        landscape=landscape,
+        column_widths=[round(width / estimated_width * 100, 3) for width in column_widths],
+        table_font_size=round(table_font_size, 2),
+    )
+
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                page.set_content(report_html, wait_until="load", timeout=30000)
+                pdf_data = page.pdf(
+                    format="A4",
+                    landscape=landscape,
+                    print_background=True,
+                    prefer_css_page_size=True,
+                    display_header_footer=True,
+                    header_template="<div></div>",
+                    footer_template=(
+                        "<div style='width:100%;margin:0 12mm;color:#64748b;font:8px Arial,sans-serif;"
+                        "text-align:right'><span class='pageNumber'></span> / <span class='totalPages'></span></div>"
+                    ),
+                    margin={"top": "12mm", "right": "12mm", "bottom": "16mm", "left": "12mm"},
+                )
+            finally:
+                browser.close()
+    except PlaywrightError:
+        current_app.logger.exception("Warehouse stock list PDF rendering failed")
+        return jsonify({"success": False, "message": "PDF generation failed. Please try again."}), 503
+    except Exception:
+        current_app.logger.exception("Warehouse stock list PDF request failed")
+        return jsonify({"success": False, "message": "Unable to generate the stock list PDF."}), 500
+
+    response = send_file(
+        BytesIO(pdf_data),
+        as_attachment=True,
+        download_name=f"Warehouse_Stock_List_{date.today().isoformat()}.pdf",
+        mimetype="application/pdf",
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _stock_list_page_layout(warehouses, layout="combined"):
+    if layout == "separate":
+        return [145, 41], False, 8
+
+    column_widths = [80]
+    column_widths.extend(
+        max(20, 8 + len(f"{warehouse['WhseDescription']} {warehouse['WhseCode']}") * 1.25)
+        for warehouse in warehouses
+    )
+    column_widths.append(22)
+    estimated_width = sum(column_widths)
+    landscape = estimated_width > 186
+    page_width = 273 if landscape else 186
+    font_size = max(6, min(8, 8 * page_width / estimated_width))
+    return column_widths, landscape, font_size
 
 
 @inventory_bp.route("/qty/detail/<int:stock_link>", methods=["GET"])

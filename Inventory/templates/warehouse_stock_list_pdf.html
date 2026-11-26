@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    @page {
+      size: A4 {{ "landscape" if landscape else "portrait" }};
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      color: #1f2937;
+      font: 9pt Arial, Helvetica, sans-serif;
+    }
+
+    .report-heading {
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #64816f;
+    }
+
+    .brand-logo {
+      display: block;
+      width: 108px;
+      height: 28px;
+      margin-bottom: 6px;
+      object-fit: contain;
+      object-position: left center;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 16pt;
+      line-height: 1.15;
+    }
+
+    .report-meta {
+      display: grid;
+      gap: 4px;
+      margin-top: 8px;
+      color: #475569;
+      font-size: 8pt;
+      line-height: 1.35;
+    }
+
+    .report-meta strong { color: #334155; }
+
+    .report-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: {{ table_font_size }}pt;
+    }
+
+    thead { display: table-header-group; }
+    .report-table tr { break-inside: avoid; page-break-inside: avoid; }
+
+    .report-table th, .report-table td {
+      padding: 4px 5px;
+      border: 0;
+      border-bottom: 1px solid #dfe5e1;
+      text-align: left;
+      vertical-align: top;
+      overflow-wrap: anywhere;
+    }
+
+    .report-table th {
+      background: #f2f5f3;
+      color: #34483a;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .report-table th small {
+      display: block;
+      margin-top: 2px;
+      color: #66756a;
+      font-size: 0.85em;
+      font-weight: 400;
+    }
+
+    .report-table td.quantity, .report-table th.quantity, .report-table td.total {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .report-table tbody tr:nth-child(even) { background: #fbfcfb; }
+    .report-table td.quantity { color: #334155; }
+    .report-table td.unlinked { color: #77827a; text-align: center; }
+    .report-table td.total { padding-left: 8px; border-left: 1px solid #cfd8d1; font-weight: 700; }
+
+    .empty-state {
+      padding: 12px 4px;
+      color: #64748b;
+      font-size: 8.5pt;
+    }
+
+    .warehouse-section { margin: 0 0 12px; }
+    .warehouse-section h2 {
+      margin: 0 0 5px;
+      padding: 0 0 4px;
+      border-bottom: 1px solid #dfe5e1;
+      color: #315b45;
+      font-size: 11pt;
+      break-after: avoid-page;
+      page-break-after: avoid;
+    }
+
+    .warehouse-section h2 small { margin-left: 4px; color: #66756a; font-size: 8pt; font-weight: 400; }
+    .total-unavailable { color: #77827a; font-weight: 400 !important; }
+    .separate-table { font-size: 8pt; }
+
+    @media print {
+      .report-table th { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <header class="report-heading">
+    <img class="brand-logo" src="{{ logo_data_uri }}" alt="FermeSync">
+    <h1>Warehouse Stock List</h1>
+    <div class="report-meta">
+      <div><strong>Warehouses:</strong> {{ warehouses | map(attribute="WhseDescription") | join(", ") }}</div>
+      <div><strong>Generated:</strong> {{ generated_at }}</div>
+    </div>
+  </header>
+
+  {% if not products %}
+  <p class="empty-state">No products are linked to the selected warehouses.</p>
+  {% elif layout == "combined" %}
+  <table class="report-table combined-table">
+    <colgroup>
+      {% for width in column_widths %}<col style="width: {{ width }}%">{% endfor %}
+    </colgroup>
+    <thead>
+      <tr>
+        <th>Product Description</th>
+        {% for warehouse in warehouses %}
+        <th class="quantity">{{ warehouse.WhseDescription }}{% if warehouse.WhseCode %}<small>{{ warehouse.WhseCode }}</small>{% endif %}</th>
+        {% endfor %}
+        <th class="quantity">Total Quantity</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for product in products %}
+      <tr>
+        <td>{{ product.description }}</td>
+        {% for quantity in product.quantities %}
+        {% if quantity is none %}
+        <td class="unlinked">—</td>
+        {% else %}
+        <td class="quantity">{{ quantity }}</td>
+        {% endif %}
+        {% endfor %}
+        <td class="total{% if product.total is none %} total-unavailable{% endif %}">{{ product.total if product.total is not none else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    {% for section in warehouse_sections %}
+    <section class="warehouse-section">
+      <h2>{{ section.name }}{% if section.code %}<small>{{ section.code }}</small>{% endif %}</h2>
+      {% if section.products %}
+      <table class="report-table separate-table">
+        <colgroup>
+          {% for width in column_widths %}<col style="width: {{ width }}%">{% endfor %}
+        </colgroup>
+        <thead><tr><th>Product Description</th><th class="quantity">Available Quantity</th></tr></thead>
+        <tbody>
+          {% for product in section.products %}
+          <tr><td>{{ product.description }}</td><td class="quantity">{{ product.quantity }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="empty-state">No products are linked to this warehouse.</p>
+      {% endif %}
+    </section>
+    {% endfor %}
+  {% endif %}
+</body>
+</html>
