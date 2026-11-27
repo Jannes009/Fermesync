@@ -32,7 +32,8 @@ def fetch_projects():
         cursor.execute(f"""
             SELECT ProjectLink, ProjectCode, ProjectName
             FROM cmn._uvProject
-            WHERE MainProjectLink IN ({','.join(['?'] * len(current_user.projects))}) 
+            WHERE ActiveProject = 1
+              AND MainProjectLink IN ({','.join(['?'] * len(current_user.projects))}) 
         """, current_user.projects)
         rows = cursor.fetchall()
         conn.close()

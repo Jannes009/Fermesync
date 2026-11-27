@@ -49,6 +49,7 @@
   /* Edit modal */
   .edit-modal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 9999; }
   .edit-modal.active { display: flex; }
+  .swal2-container { z-index: 10000 !important; }
   .edit-modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.45); }
   .edit-modal-content { position: relative; background: white; border-radius: 16px; width: min(640px, 100%); max-height: 90vh; overflow-y: auto; padding: 24px; box-shadow: 0 20px 60px rgba(0,0,0,0.25); }
   .edit-modal-content h3 { margin-top: 0; }
@@ -191,14 +192,15 @@
   .allocation-segment{min-width:2px;color:white;font-size:.68rem;text-align:center;line-height:18px;overflow:hidden}
   .allocation-unknown{font-size:.78rem;color:var(--secondary-text)}
   .block-season-card{--crop-colour:#4d7c0f;border-color:#dfe6ee;background:var(--container-bg,#fff);border-color:color-mix(in srgb,var(--crop-colour) 34%,var(--input-border,#dfe6ee));background:color-mix(in srgb,var(--crop-colour) 7%,var(--container-bg,#fff))}
-  .block-season-card[data-closed="1"]{border-color:#cbd5e1;background:var(--form-bg,#fafbfc);box-shadow:inset 3px 0 #94a3b8;border-color:color-mix(in srgb,var(--crop-colour) 40%,#cbd5e1);background:color-mix(in srgb,var(--crop-colour) 9%,var(--container-bg,#fff));box-shadow:inset 3px 0 color-mix(in srgb,var(--crop-colour) 58%,#94a3b8)}
+  .block-season-card[data-is-active="0"]{border-color:#cbd5e1;background:var(--form-bg,#fafbfc);box-shadow:inset 3px 0 #94a3b8;border-color:color-mix(in srgb,var(--crop-colour) 40%,#cbd5e1);background:color-mix(in srgb,var(--crop-colour) 9%,var(--container-bg,#fff));box-shadow:inset 3px 0 color-mix(in srgb,var(--crop-colour) 58%,#94a3b8)}
   .block-season-identity{flex:1;min-width:0}
   .block-season-title{margin:0;color:var(--primary-text);font-size:.96rem;line-height:1.25;overflow-wrap:anywhere}
   .block-season-summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:.18rem .4rem;min-width:0;margin-top:.25rem}
   .block-season-summary-item{min-width:0;color:var(--secondary-text);font-size:.75rem;line-height:1.3;overflow-wrap:anywhere}
   .block-season-summary-item:not(:last-child)::after{content:"·";margin-left:.4rem;color:#94a3b8}
   .block-season-farm{display:inline-block;padding:.12rem .38rem;border:1px solid color-mix(in srgb,var(--farm-colour,#2e7d32) 28%,var(--container-bg,#fff));border-radius:4px;background:var(--form-bg,#f7f9fb);background:color-mix(in srgb,var(--farm-colour,#2e7d32) 16%,var(--container-bg,#fff));color:var(--primary-text);font-weight:600}
-  .block-season-closed{display:inline-block;margin-top:.35rem;padding:.12rem .38rem;border:1px solid #cbd5e1;border-radius:4px;color:#475569;font-size:.7rem;font-weight:600;line-height:1.2}
+  .block-season-state-label{display:inline-block;margin-top:.35rem;padding:.12rem .38rem;border:1px solid #bbf7d0;border-radius:4px;background:#f0fdf4;color:#166534;font-size:.7rem;font-weight:600;line-height:1.2}
+  .block-season-state-label.is-inactive{border-color:#cbd5e1;background:#f8fafc;color:#475569}
   .block-season-menu{position:relative;flex:none}
   .block-season-menu-toggle{display:grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border:1px solid var(--input-border,#dfe6ee);border-radius:7px;background:var(--container-bg,#fff);color:var(--secondary-text);cursor:pointer}
   .block-season-menu-toggle:hover,.block-season-menu-toggle[aria-expanded="true"]{background:var(--form-bg,#f7f9fb);color:var(--primary-text)}
@@ -208,7 +210,6 @@
   .block-season-menu-item{display:block;width:100%;min-width:0;min-height:34px;padding:.45rem .55rem;border:0;border-radius:5px;background:transparent;color:var(--primary-text);font:inherit;font-size:.82rem;line-height:1.25;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
   .block-season-menu-item:hover{background:var(--form-bg,#f7f9fb)}
   .block-season-menu-item.is-destructive{color:#475569}
-  .block-season-closed-label{display:inline-flex;align-items:center;gap:.3rem;margin-left:auto;color:#475569;font-size:.72rem;font-weight:600}
   .block-season-statuses{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;margin:.4rem 0}
   .harvest-toggle{display:inline-flex;align-items:center;gap:.45rem;min-width:0;color:var(--secondary-text);font-size:.78rem;cursor:pointer}
   .harvest-status-row{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;font-size:.78rem}
@@ -397,7 +398,7 @@
             </div>
             <div class="project-grid" id="project-grid">
               {% for pa in block_seasons %}
-              <article class="project-card block-season-card main-row" style="--crop-colour:{{ pa.CropThemeColor or '#4d7c0f' }};--farm-colour:{{ pa.BSFarmColour or '#2e7d32' }}" data-entity="block_season" data-id="{{ pa.IdBlockSeason }}" data-project-id="{{ pa.BSProjectId }}" data-season-year="{{ pa.BSSeasonYear }}" data-is-active="{{ 1 if pa.BSIsActive else 0 }}" data-harvest-fully-sold="{{ 1 if pa.BSIsHarvestFullySold else 0 }}" data-closed="{{ 1 if pa.BSIsClosed else 0 }}" data-farm-id="{{ pa.BSFarmId or '' }}" data-farm-name="{{ pa.BSFarmName or '' }}" data-whse-id="{{ pa.BSWhseId or '' }}" data-whse-name="{{ pa.BSWhseName or '' }}" data-crop-id="{{ pa.BSCropId or '' }}" data-crop-name="{{ pa.CropCode or '' }}" data-crop-perennial="{{ 1 if pa.CropIsPerennial else 0 }}" data-variety-id="{{ pa.BSVarietyId or '' }}" data-variety-name="{{ pa.VarietyCode or '' }}" data-ha="{{ pa.BSHa or 0 }}" data-plant-date="{{ format_setup_date(pa.BSPlantDate) }}" data-harvest-date="{{ format_setup_date(pa.BSHarvestDate) }}" data-petal-fall-date="{{ format_setup_date(pa.BS80PercPetalFallDate) }}" data-project-manager="{{ pa.BSProjectManager or '' }}" data-agriculturist="{{ pa.BSAgriculturist or '' }}" data-block-no="{{ pa.BSBlockNo or '' }}" data-field-id="{{ pa.BSFieldId or '' }}" data-field-description="{{ pa.BSFieldDescription or '' }}" data-default-spray-method-id="{{ pa.BSDefaultSprayMethodId or '' }}" data-default-dose="{{ pa.BSDefaultDose or '' }}" data-default-water-per-ha="{{ pa.BSDefaultWaterPerHa or '' }}" data-default-water-per-tank="{{ pa.BSDefaultWaterPerTank or '' }}">
+              <article class="project-card block-season-card main-row" style="--crop-colour:{{ pa.CropThemeColor or '#4d7c0f' }};--farm-colour:{{ pa.BSFarmColour or '#2e7d32' }}" data-entity="block_season" data-id="{{ pa.IdBlockSeason }}" data-project-id="{{ pa.BSProjectId }}" data-season-year="{{ pa.BSSeasonYear }}" data-is-active="{{ 1 if pa.BSIsActive else 0 }}" data-harvest-fully-sold="{{ 1 if pa.BSIsHarvestFullySold else 0 }}" data-farm-id="{{ pa.BSFarmId or '' }}" data-farm-name="{{ pa.BSFarmName or '' }}" data-whse-id="{{ pa.BSWhseId or '' }}" data-whse-name="{{ pa.BSWhseName or '' }}" data-crop-id="{{ pa.BSCropId or '' }}" data-crop-name="{{ pa.CropCode or '' }}" data-crop-perennial="{{ 1 if pa.CropIsPerennial else 0 }}" data-variety-id="{{ pa.BSVarietyId or '' }}" data-variety-name="{{ pa.VarietyCode or '' }}" data-ha="{{ pa.BSHa or 0 }}" data-plant-date="{{ format_setup_date(pa.BSPlantDate) }}" data-harvest-date="{{ format_setup_date(pa.BSHarvestDate) }}" data-petal-fall-date="{{ format_setup_date(pa.BS80PercPetalFallDate) }}" data-project-manager="{{ pa.BSProjectManager or '' }}" data-agriculturist="{{ pa.BSAgriculturist or '' }}" data-block-no="{{ pa.BSBlockNo or '' }}" data-field-id="{{ pa.BSFieldId or '' }}" data-field-description="{{ pa.BSFieldDescription or '' }}" data-default-spray-method-id="{{ pa.BSDefaultSprayMethodId or '' }}" data-default-dose="{{ pa.BSDefaultDose or '' }}" data-default-water-per-ha="{{ pa.BSDefaultWaterPerHa or '' }}" data-default-water-per-tank="{{ pa.BSDefaultWaterPerTank or '' }}">
                 <div class="project-card-head">
                   <div class="block-season-identity">
                     <h3 class="block-season-title">{{ pa.BSSeasonYear }}/{{ pa.BSSeasonYear + 1 }} · Block {{ pa.BSBlockNo or '-' }}</h3>
@@ -406,20 +407,14 @@
                       <span class="block-season-summary-item">{{ pa.BSFieldDescription or 'No field' }}</span>
                       <span class="block-season-summary-item">{{ pa.CropCode or 'No crop' }} · {{ pa.VarietyCode or 'No variety' }}</span>
                     </div>
-                    {% if pa.BSIsClosed %}<span class="block-season-closed">Closed</span>{% endif %}
+                    <span class="block-season-state-label {{ 'is-inactive' if not pa.BSIsActive else '' }}">{{ 'Active' if pa.BSIsActive else 'Inactive' }}</span>
                   </div>
                   <div class="block-season-menu">
                     <button class="block-season-menu-toggle" type="button" aria-label="Block Season actions for {{ pa.ProjectName }}" aria-haspopup="menu" aria-expanded="false" aria-controls="block-season-menu-{{ pa.IdBlockSeason }}">
                       <i class="fas fa-ellipsis-vertical" aria-hidden="true"></i>
                     </button>
                     <div class="block-season-action-menu" id="block-season-menu-{{ pa.IdBlockSeason }}" role="menu" hidden>
-                    {% if pa.BSIsClosed %}
-                      <button class="block-season-menu-item block-season-menu-item-action edit-row-btn" type="button" role="menuitem" data-entity="block_season" data-id="{{ pa.IdBlockSeason }}" data-read-only="true">View</button>
-                      <button class="block-season-menu-item block-season-menu-item-action reopen-season-btn" type="button" role="menuitem" data-id="{{ pa.IdBlockSeason }}">Reopen Season</button>
-                    {% else %}
                       <button class="block-season-menu-item block-season-menu-item-action edit-row-btn" type="button" role="menuitem" data-entity="block_season" data-id="{{ pa.IdBlockSeason }}">Edit</button>
-                      <button class="block-season-menu-item block-season-menu-item-action is-destructive close-season-btn" type="button" role="menuitem" data-id="{{ pa.IdBlockSeason }}">Close Season</button>
-                    {% endif %}
                     </div>
                   </div>
                 </div>
@@ -433,7 +428,7 @@
                   <div class="harvest-status-row">
                     <label class="harvest-toggle">
                       <span>Harvest fully sold</span>
-                      <input class="harvest-status-toggle" type="checkbox" role="switch" aria-label="Harvest fully sold for {{ pa.ProjectName }}" data-id="{{ pa.IdBlockSeason }}" {% if pa.BSIsHarvestFullySold %}checked{% endif %} {% if pa.BSIsClosed %}disabled{% endif %}>
+                      <input class="harvest-status-toggle" type="checkbox" role="switch" aria-label="Harvest fully sold for {{ pa.ProjectName }}" data-id="{{ pa.IdBlockSeason }}" {% if pa.BSIsHarvestFullySold %}checked{% endif %}>
                       <span class="harvest-toggle-track" aria-hidden="true"></span>
                     </label>
                     <span class="harvest-toggle-status" data-status-harvest aria-live="polite">{{ 'Fully sold' if pa.BSIsHarvestFullySold else 'Not fully sold' }}</span>
@@ -987,7 +982,6 @@ document.addEventListener('DOMContentLoaded', function () {
   if (!$ || !$.fn.select2) return;
 
   let wizardStep = 1;
-  let wizardReadOnly = false;
   function showWizardStep(step) {
     if (document.getElementById('edit-entity').value !== 'block_season') return;
     wizardStep = Math.max(1, Math.min(4, step));
@@ -999,7 +993,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     document.getElementById('wizard-back').style.display = wizardStep === 1 ? 'none' : '';
     document.getElementById('wizard-next').style.display = wizardStep === 4 ? 'none' : '';
-    document.getElementById('wizard-save').style.display = !wizardReadOnly && wizardStep === 4 ? '' : 'none';
+    document.getElementById('wizard-save').style.display = wizardStep === 4 ? '' : 'none';
   }
   function validateWizardStep(step) {
     const requiredByStep = {
@@ -1019,7 +1013,7 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   document.getElementById('wizard-back')?.addEventListener('click', () => showWizardStep(wizardStep - 1));
   document.getElementById('wizard-next')?.addEventListener('click', () => {
-    if (wizardReadOnly || validateWizardStep(wizardStep)) showWizardStep(wizardStep + 1);
+    if (validateWizardStep(wizardStep)) showWizardStep(wizardStep + 1);
   });
 
 
@@ -1079,7 +1073,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }, 0);
   });
 
-  async function loadFarmSprayMethods(farmId, selectedMethodId = '', readOnly = false) {
+  async function loadFarmSprayMethods(farmId, selectedMethodId = '') {
     const methodSelect = $('#edit-project-default-spray-method');
     methodSelect.empty().append(new Option('(inherit)', ''));
     methodSelect.val('').trigger('change');
@@ -1101,7 +1095,7 @@ document.addEventListener('DOMContentLoaded', function () {
         methodSelect.append(new Option(method.name, method.id));
       });
       methodSelect.val(selectedMethodId ? String(selectedMethodId) : '').trigger('change');
-      methodSelect.prop('disabled', readOnly).trigger('change');
+      methodSelect.prop('disabled', false).trigger('change');
     } catch (error) {
       methodSelect.prop('disabled', true).trigger('change');
       Swal.fire('Error', error.message || 'Failed to load spray methods', 'error');
@@ -1109,7 +1103,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   $('#edit-project-attr-farm').on('change', function () {
-    loadFarmSprayMethods(this.value, '', wizardReadOnly);
+    loadFarmSprayMethods(this.value);
   });
 
   function filterCopyableSeasons(projectId) {
@@ -1159,18 +1153,17 @@ document.addEventListener('DOMContentLoaded', function () {
     loadFarmSprayMethods(fields.farm, season.dataset.defaultSprayMethodId || '');
   });
 
-  function showEditModal(entity, id, row, readOnly = false) {
+  function showEditModal(entity, id, row) {
     const modal = document.getElementById('edit-modal');
     const title = document.getElementById('edit-modal-title');
     const entityInput = document.getElementById('edit-entity');
     const idInput = document.getElementById('edit-id');
 
-    wizardReadOnly = readOnly;
     document.getElementById('edit-modal-cancel').textContent = 'Cancel';
     entityInput.value = entity;
     idInput.value = id;
     title.querySelector('[data-modal-title-text]').textContent = entity === 'block_season'
-      ? (readOnly ? 'View Block Season' : 'Edit Block Season')
+      ? 'Edit Block Season'
       : `Edit ${entity.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}`;
     const sprayMethodTitle = entity === 'spray_method';
     title.querySelector('[data-spray-method-title-icon]').hidden = !sprayMethodTitle;
@@ -1189,7 +1182,6 @@ document.addEventListener('DOMContentLoaded', function () {
     if (entity === 'block_season') {
       showWizardStep(1);
       document.getElementById('edit-modal-cancel').style.display = '';
-      document.getElementById('edit-modal-cancel').textContent = readOnly ? 'Close' : 'Cancel';
       document.getElementById('wizard-back').style.display = 'none';
       document.getElementById('wizard-next').style.display = '';
       document.getElementById('wizard-save').style.display = 'none';
@@ -1263,22 +1255,14 @@ document.addEventListener('DOMContentLoaded', function () {
       document.getElementById('edit-project-attr-is-active').checked = row.dataset.isActive === '1';
       document.getElementById('edit-project-attr-harvest-fully-sold').checked =
         row.dataset.harvestFullySold === '1';
-      loadFarmSprayMethods(farmValue, row.dataset.defaultSprayMethodId || '', readOnly);
+      loadFarmSprayMethods(farmValue, row.dataset.defaultSprayMethodId || '');
       document.getElementById('edit-project-default-dose').value = row.dataset.defaultDose || '';
       document.getElementById('edit-project-default-water-per-ha').value = row.dataset.defaultWaterPerHa || '';
       document.getElementById('edit-project-default-water-per-tank').value = row.dataset.defaultWaterPerTank || '';
     }
 
-    if (readOnly) {
-      document.querySelectorAll('#edit-modal-form input, #edit-modal-form select').forEach(el => {
-        el.disabled = true;
-      });
-      document.getElementById('add-field-btn').hidden = true;
-      document.getElementById('wizard-save').hidden = true;
-    } else {
-      document.getElementById('add-field-btn').hidden = false;
-      document.getElementById('wizard-save').hidden = false;
-    }
+    document.getElementById('add-field-btn').hidden = false;
+    document.getElementById('wizard-save').hidden = false;
 
     modal.classList.add('active');
     if (entity === 'farm') {
@@ -1292,7 +1276,6 @@ document.addEventListener('DOMContentLoaded', function () {
     const entityInput = document.getElementById('edit-entity');
     const idInput = document.getElementById('edit-id');
 
-    wizardReadOnly = false;
     entityInput.value = 'block_season';
     idInput.value = '';
     document.getElementById('add-field-btn').hidden = false;
@@ -1404,7 +1387,7 @@ document.addEventListener('DOMContentLoaded', function () {
       const id = action.dataset.id;
       const row = document.querySelector(`[data-entity="${entity}"][data-id="${id}"]`);
       if (row) {
-        showEditModal(entity, id, row, action.dataset.readOnly === 'true');
+        showEditModal(entity, id, row);
       }
     }
     if (event.target.closest('#add-block-season-btn')) {
@@ -1418,14 +1401,6 @@ document.addEventListener('DOMContentLoaded', function () {
         expand.style.display = isHidden ? '' : 'none';
         event.target.textContent = isHidden ? '▲' : '▼';
       }
-    }
-    if (action?.matches('.close-season-btn')) {
-      const card = action.closest('.block-season-card');
-      if (card) setSeasonClosed(card, action, true);
-    }
-    if (action?.matches('.reopen-season-btn')) {
-      const card = action.closest('.block-season-card');
-      if (card) setSeasonClosed(card, action, false);
     }
     if (event.target.matches('#edit-modal-backdrop') || event.target.matches('#edit-modal-cancel')) {
       closeEditModal();
@@ -1500,71 +1475,11 @@ document.addEventListener('DOMContentLoaded', function () {
       const status = card.querySelector('[data-status-harvest]');
       status.textContent = isSold ? 'Fully sold' : 'Not fully sold';
       applyProjectFilters();
-
-      if (isSold && !wasSold) {
-        await askCloseAfterSold(card);
-      }
     } catch (error) {
       toggle.checked = wasSold;
       await Swal.fire('Unable to update harvest status', error.message || 'Please try again.', 'error');
     } finally {
-      toggle.disabled = card.dataset.closed === '1';
-    }
-  }
-
-  async function askCloseAfterSold(card, refreshAfterDismiss = false) {
-    const choice = await Swal.fire({
-      icon: 'success',
-      title: 'Harvest status saved',
-      text: 'Harvest marked as fully sold. Would you like to close this Block Season as well?',
-      showCancelButton: true,
-      confirmButtonText: 'Close Season',
-      cancelButtonText: 'Not Now'
-    });
-    if (choice.isConfirmed) {
-      const closed = await setSeasonClosed(card, null, true, true);
-      if (closed) window.location.reload();
-    } else {
-      await Swal.fire({ icon: 'success', title: 'Block Season saved', timer: 1300, showConfirmButton: false });
-      if (refreshAfterDismiss) window.location.reload();
-    }
-  }
-
-  async function setSeasonClosed(card, button, isClosed, afterSold = false) {
-    if (!afterSold) {
-      const result = await Swal.fire({
-        icon: isClosed ? 'warning' : 'question',
-        title: isClosed ? 'Close this Block Season?' : 'Reopen this Block Season?',
-        text: isClosed
-          ? 'Closing prevents normal editing of this season. Confirm only when its agricultural and sales work is complete.'
-          : 'Reopening restores normal editing and does not change harvest status or other season information.',
-        showCancelButton: true,
-        confirmButtonText: isClosed ? 'Close Season' : 'Reopen Season',
-        cancelButtonText: 'Cancel',
-        reverseButtons: true
-      });
-      if (!result.isConfirmed) return;
-    }
-
-    if (button) button.disabled = true;
-    try {
-      await postBlockSeasonAction(
-        `/agri/setup/blockseason/${encodeURIComponent(card.dataset.id)}/${isClosed ? 'close' : 'reopen'}`,
-        {}
-      );
-      await Swal.fire({
-        icon: 'success',
-        title: isClosed ? 'Block Season closed' : 'Block Season reopened',
-        timer: 1300,
-        showConfirmButton: false
-      });
-      if (!afterSold) window.location.reload();
-      return true;
-    } catch (error) {
-      await Swal.fire('Unable to update Block Season', error.message || 'Please try again.', 'error');
-      return false;
-    } finally {
-      if (button) button.disabled = false;
+      toggle.disabled = false;
     }
   }
 
@@ -1590,7 +1505,6 @@ document.addEventListener('DOMContentLoaded', function () {
       payload.farms = $('#edit-person-farms').val() || [];
     }
     if (entity === 'block_season') {
-      if (wizardReadOnly) return;
       // Client-side required-field validation
       const projectId = document.getElementById('edit-project-attr-project').value;
       const farmId = document.getElementById('edit-project-attr-farm').value;
@@ -1662,17 +1576,7 @@ document.addEventListener('DOMContentLoaded', function () {
             sessionStorage.removeItem('block_season_draft');
             sessionStorage.removeItem('project_attr_draft');
           } catch(e) {}
-          const card = document.querySelector(`.block-season-card[data-id="${id}"]`) ||
-            (!id && result.block_season_id
-              ? { dataset: { id: String(result.block_season_id) } }
-              : null);
-          const newlyMarkedSold = payload.is_harvest_fully_sold &&
-            (!id || card?.dataset.harvestFullySold !== '1');
           closeEditModal();
-          if (newlyMarkedSold && card) {
-            await askCloseAfterSold(card, true);
-            return;
-          }
           window.location.reload();
           return;
         }

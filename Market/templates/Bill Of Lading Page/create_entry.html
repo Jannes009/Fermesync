@@ -41,6 +41,6 @@
     <script>
         const recycleBinUrl = "/market/static/Image/recycle-bin.png";
         const productOptions = {{ product_options | tojson | safe }};
-        const unitOptions = {{ production_unit_codes | tojson | safe }};
+        const unitOptions = {{ block_season_options | tojson | safe }};
     </script>   
 {% endblock %}

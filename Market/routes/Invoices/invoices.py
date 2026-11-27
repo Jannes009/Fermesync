@@ -17,7 +17,7 @@ def get_delivery_note_details(note_number):
         HEA.DelNoteNo,
         AGENT.AgentName,
         PROD.ProductDescription,
-        PRODUN.ProdUnitName,
+        PRJ.ProjectName AS BlockSeasonName,
         SALLIN.SalesQty,
         SALLIN.SalesPrice,
         SALLIN.DiscountPercent,
@@ -34,13 +34,15 @@ def get_delivery_note_details(note_number):
     FROM [mkt].ZZDeliveryNoteHeader HEA
     JOIN (SELECT DCLink, Name AgentName, MarketComm, AgentComm FROM [mkt]._uvMarketAgent) AGENT 
         ON AGENT.DCLink = HEA.DeliClientId
-    JOIN (SELECT DelHeaderId, DelLineIndex, DelLineFarmId, DelLineStockId 
+    JOIN (SELECT DelHeaderId, DelLineIndex, DelLineBlockSeasonId, DelLineStockId
         FROM [mkt].ZZDeliveryNoteLines) LIN 
         ON LIN.DelHeaderId = HEA.DelIndex
     JOIN (SELECT StockLink, ProductDescription FROM [mkt]._uvMarketProduct) PROD 
         ON PROD.StockLink = LIN.DelLineStockId
-    JOIN (SELECT ProjectLink, ProdUnitName FROM [mkt]._uvMarketProdUnit) PRODUN 
-        ON PRODUN.ProjectLink = LIN.DelLineFarmId
+    LEFT JOIN [agr].[BlockSeasons] BS
+        ON BS.IdBlockSeason = LIN.DelLineBlockSeasonId
+    LEFT JOIN [cmn]._uvProject PRJ
+        ON PRJ.ProjectLink = BS.BSProjectId
     LEFT JOIN (SELECT SalesDelLineId, SalesQty, SalesPrice, DiscountPercent, SalesAmnt, SalesLineIndex, SalesDate 
             FROM [mkt].ZZSalesLines) SALLIN 
         ON SALLIN.SalesDelLineId = LIN.DelLineIndex
@@ -71,7 +73,7 @@ def get_delivery_note_details(note_number):
     result = {
         "note_number": del_note_no,
         "market_id": agent_name,
-        "production_units": list({r[3] for r in rows if r[3]}),  # ProdUnitName
+        "production_units": list({r[3] for r in rows if r[3]}),  # ProjectName
         "market_comm": market_comm,
         "agent_comm": agent_comm,
         "lines": []
@@ -340,12 +342,14 @@ def correct_invoice_old_prod_units_and_invoices(del_note_no):
         # Fetch production units currently used in the delivery note
         cursor.execute(
             """
-            SELECT DISTINCT PU.ProjectLink, PU.ProdUnitName
+            SELECT DISTINCT BS.IdBlockSeason,
+                   COALESCE(PRJ.ProjectName, CAST(BS.BSProjectId AS varchar), '-') AS BlockSeasonName
             FROM [mkt].ZZDeliveryNoteHeader H
             JOIN [mkt].ZZDeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
-            JOIN [mkt]._uvMarketProdUnit PU ON PU.ProjectLink = L.DelLineFarmId
+            JOIN [agr].[BlockSeasons] BS ON BS.IdBlockSeason = L.DelLineBlockSeasonId
+            LEFT JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
             WHERE H.DelNoteNo = ?
-            ORDER BY PU.ProdUnitName
+            ORDER BY BlockSeasonName
             """,
             (del_note_no,)
         )
@@ -375,7 +379,13 @@ def correct_invoice_all_prod_units():
     conn = create_db_connection()
     cursor = conn.cursor()
     try:
-        cursor.execute("SELECT ProjectLink, ProdUnitName FROM [mkt]._uvMarketProdUnit ORDER BY ProdUnitName")
+        cursor.execute("""
+            SELECT BS.IdBlockSeason,
+                   COALESCE(PRJ.ProjectName, CAST(BS.BSProjectId AS varchar), '-') AS BlockSeasonName
+            FROM [agr].[BlockSeasons] BS
+            JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            ORDER BY BlockSeasonName
+        """)
         rows = cursor.fetchall()
         return jsonify([{"id": r[0], "name": r[1]} for r in rows])
     finally:
@@ -399,12 +409,14 @@ def correct_invoice_lines_and_invoices():
         # Fetch delivery lines for the given production unit
         cursor.execute(
             """
-            SELECT L.DelLineIndex, P.ProductDescription, PU.ProdUnitName
+            SELECT L.DelLineIndex, P.ProductDescription,
+                   COALESCE(PRJ.ProjectName, CAST(BS.BSProjectId AS varchar), '-') AS BlockSeasonName
             FROM [mkt].ZZDeliveryNoteHeader H
             JOIN [mkt].ZZDeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
             JOIN [mkt]._uvMarketProduct P ON P.StockLink = L.DelLineStockId
-            JOIN [mkt]._uvMarketProdUnit PU ON PU.ProjectLink = L.DelLineFarmId
-            WHERE H.DelNoteNo = ? AND L.DelLineFarmId = ?
+            LEFT JOIN [agr].[BlockSeasons] BS ON BS.IdBlockSeason = L.DelLineBlockSeasonId
+            LEFT JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            WHERE H.DelNoteNo = ? AND L.DelLineBlockSeasonId = ?
             ORDER BY L.DelLineIndex
             """,
             (del_note_no, old_prod_unit_id,)
@@ -486,16 +498,37 @@ def submit_produnit_change():
     cursor = conn.cursor()
     
     try:
-        # Update [mkt].lines for this delivery note that match the old production unit
-        cursor.execute(
-            """
-        EXEC [mkt].[SIGChangeProcessedProject]
-            @DelNoteNo       = ?,
-            @OldProjectId  = ?,
-            @NewProjectId  = ?;
-            """,
-            (del_note_no, old_prod_unit_id, new_prod_unit_id,)
-        )
+        cursor.execute("""
+            SELECT BS.BSProjectId
+            FROM [agr].[BlockSeasons] BS
+            JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            WHERE BS.IdBlockSeason = ?
+              AND ISNULL(BS.BSIsHarvestFullySold, 0) = 0
+              AND ISNULL(BS.BSIsActive, 1) = 1
+              AND PRJ.ActiveProject = 1
+        """, (new_prod_unit_id,))
+        if not cursor.fetchone():
+            return jsonify({"success": False, "error": "The selected BlockSeason is not active."}), 400
+
+        cursor.execute("""
+            SELECT L.DelLineIndex
+            FROM [mkt].[ZZDeliveryNoteHeader] H
+            JOIN [mkt].[ZZDeliveryNoteLines] L ON L.DelHeaderId = H.DelIndex
+            WHERE H.DelNoteNo = ? AND L.DelLineBlockSeasonId = ?
+        """, (del_note_no, old_prod_unit_id))
+        line_ids = [row[0] for row in cursor.fetchall()]
+        if not line_ids:
+            return jsonify({"success": False, "error": "No delivery lines found for the old BlockSeason"}), 404
+        for line_id in line_ids:
+            cursor.execute(
+                """
+            EXEC [mkt].[SIGChangeProcessedProject]
+                @DelNoteNo = ?,
+                @DelLineIndex = ?,
+                @NewBlockSeasonId = ?;
+                """,
+                (del_note_no, line_id, new_prod_unit_id)
+            )
         conn.commit()
         return jsonify({"success": True})
     except Exception as e:

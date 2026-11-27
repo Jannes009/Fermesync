@@ -378,7 +378,7 @@ function addCleanLine() {
             <td><input type="number" name="ZZQuantityBags[]" placeholder="Qty" step="any" required></td>
             <td>
                 <select name="ZZProductionUnitLine[]" class="searchable-dropdown production-unit-select" required>
-                    <option value="" disabled selected>Select a Production Unit</option>
+                    <option value="" disabled selected>Select a BlockSeason</option>
                 </select>
             </td>
             <td>
@@ -399,7 +399,7 @@ function addCleanLine() {
     const selectedUnitCode = parseInt($('select[name="ZZProductionUnitCode"]').val());
     const unitDropdown = newRow.find("select.production-unit-select");
     unitOptions.forEach(u => {
-        const option = new Option(u.display_name, u.ProjectLink);
+        const option = new Option(u.display_name, u.IdBlockSeason);
         if (u.ProjectLink === selectedUnitCode) {
             option.selected = true;
         }

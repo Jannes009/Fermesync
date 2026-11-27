@@ -87,6 +87,7 @@ def spray_recommendation_budget_summary():
             JOIN agr.BlockSeasons BS ON BS.BSProjectId = PRJ.ProjectLink
             LEFT JOIN agr.ProjectBudgets B ON B.PBBlockSeasonId = BS.IdBlockSeason
             WHERE BS.IdBlockSeason IN ({season_placeholders})
+              AND PRJ.ActiveProject = 1
               AND PRJ.MainProjectLink IN ({group_placeholders})
               AND BS.BSWhseId IN ({warehouse_placeholders})
               AND BS.BSIsActive = 1
@@ -593,6 +594,7 @@ def fetch_projects_for_warehouse():
                 ON FLD.IdField = BS.BSFieldId
             WHERE BS.BSWhseId = ?
               AND BS.BSIsActive = 1
+              AND p.ActiveProject = 1
               AND p.MainProjectLink IN ({','.join('?' for _ in project_groups)})
             ORDER BY p.ProjectCode, BS.BSSeasonYear DESC, BS.BSBlockNo
         """, [warehouse_id, *project_groups])
@@ -616,6 +618,7 @@ def fetch_projects_for_warehouse():
                 ON FLD.IdField = BS.BSFieldId
             WHERE BS.BSWhseId IN ({placeholders})
               AND BS.BSIsActive = 1
+              AND p.ActiveProject = 1
               AND p.MainProjectLink IN ({','.join('?' for _ in project_groups)})
             ORDER BY p.ProjectCode, BS.BSSeasonYear DESC, BS.BSBlockNo
         """, [*whse_ids, *project_groups])
@@ -780,6 +783,7 @@ def submit_spray_recommendation():
             JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
             WHERE BS.IdBlockSeason IN ({season_placeholders})
               AND BS.BSIsActive = 1
+              AND PRJ.ActiveProject = 1
               AND BS.BSWhseId IN ({warehouse_placeholders})
               AND PRJ.MainProjectLink IN ({group_placeholders})
             """,

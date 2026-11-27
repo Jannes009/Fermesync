@@ -130,10 +130,10 @@ document.addEventListener("DOMContentLoaded", () => {
         // Populate production unit dropdown with selected production unit
         const unitDropdown = newRow.find("select.production-unit-select")
         unitDropdown.empty();
-        unitDropdown.append('<option value="" disabled>Select an option</option>');
+        unitDropdown.append('<option value="" disabled>Select a BlockSeason</option>');
         unitOptions.forEach(u => {
-            const option = new Option(u.display_name, u.ProjectLink);
-            if (u.ProjectLink === product.ZZProductionUnitLine) {
+        const option = new Option(u.display_name, u.IdBlockSeason);
+        if (String(u.IdBlockSeason) === String(product.ZZProductionUnitLine)) {
                 option.selected = true;
             }
             unitDropdown.append(option);

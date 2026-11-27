@@ -123,6 +123,30 @@ def generate_stock_issue_for_projects(project_ids, warehouse_id, lines_payload, 
     cursor = conn.cursor()
 
     try:
+        try:
+            project_ids = list(dict.fromkeys(int(project_id) for project_id in project_ids))
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "message": "Project IDs must be valid integers."}), 400
+        project_groups = list(current_user.projects or [])
+        if not project_ids or not project_groups:
+            return jsonify({"success": False, "message": "Select active projects available to your account."}), 400
+
+        project_placeholders = ",".join("?" for _ in project_ids)
+        group_placeholders = ",".join("?" for _ in project_groups)
+        cursor.execute(
+            f"""
+            SELECT ProjectLink
+            FROM cmn._uvProject
+            WHERE ProjectLink IN ({project_placeholders})
+              AND MainProjectLink IN ({group_placeholders})
+              AND ActiveProject = 1
+            """,
+            [*project_ids, *project_groups],
+        )
+        active_project_ids = {row.ProjectLink for row in cursor.fetchall()}
+        if active_project_ids != set(project_ids):
+            return jsonify({"success": False, "message": "Only active projects available to your account can be selected."}), 400
+
         validate_stock_issue_costs(cursor, lines_payload)
 
         # =========================

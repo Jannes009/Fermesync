@@ -7,7 +7,7 @@ from Market.routes import market_bp
 def view_entries():
     # Create the base query
     query = """
-    SELECT DelIndex, DelDate, DelNoteNo, AgentName, PackhouseName, ProdUnitName,
+    SELECT DelIndex, DelDate, DelNoteNo, AgentName, PackhouseName, ProjectName,
         QtyLoaded,QtySold,QtyInvoiced
     FROM [mkt].[_uvViewEntriesPage]
     """

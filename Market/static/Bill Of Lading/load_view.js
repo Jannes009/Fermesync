@@ -10,7 +10,7 @@ function load_delivery_lines_table(delnoteno) {
                     <tr>
                     <th>Line</th>
                     <th>Product</th>
-                    <th>Production Unit</th>
+                    <th>BlockSeason</th>
                     <th>Qty (Bags)</th>
                     <th>Sold Qty</th>
                     <th>Invoiced Qty</th>
@@ -20,8 +20,9 @@ function load_delivery_lines_table(delnoteno) {
             `;
             lines.forEach(line => {
                 const invoicedQty = line.totalqtyinvoiced || 0;
-                const ProdUnitButton = `<button class="icon-btn" onclick="changeProductionUnit('${line.dellineindex}', '${line.produnitname}', '${delnoteno}', '${invoicedQty}'); event.stopPropagation();">
-                            <img src="/market/static/Image/change.png" alt="Change Production Unit">
+                const blockSeasonName = line.produnitname || 'Unmapped BlockSeason';
+                const blockSeasonButton = `<button class="icon-btn" onclick="changeProductionUnit('${line.dellineindex}', '${line.produnitname}', '${delnoteno}', '${invoicedQty}'); event.stopPropagation();">
+                            <img src="/market/static/Image/change.png" alt="Change BlockSeason">
                        </button>`;
                 
 
@@ -38,8 +39,8 @@ function load_delivery_lines_table(delnoteno) {
                     </td>
                     <td>
                       <div style="display: flex; align-items: center; gap: 8px;">
-                        <span>${line.produnitname}</span>
-                            ${ProdUnitButton}
+                        <span>${blockSeasonName}</span>
+                            ${blockSeasonButton}
                       </div>
                     </td>
                     <td>

@@ -1,7 +1,7 @@
 ﻿from flask import Blueprint, render_template, request, jsonify
 from Core.auth import create_db_connection
 from datetime import datetime
-from Market.routes.db_functions import get_stock_id, get_products,  get_agent_codes, get_transporter_codes, get_market_codes, production_unit_name_to_production_unit_id, get_destinations, get_production_unit_codes
+from Market.routes.db_functions import get_stock_id, get_products,  get_agent_codes, get_transporter_codes, get_market_codes, production_unit_name_to_production_unit_id, get_destinations, get_production_unit_codes, get_block_season_options
 from Market.routes import market_bp
 
 
@@ -13,12 +13,16 @@ def delivery_note(del_note_no):
     # Fetch delivery note header (distinct values for the header info)
     cursor.execute("""
     SELECT DelNoteNo, DelDate, 
-        AgentAccount, AgentName, 
-        DelTotalQuantity
-        ,PackhouseCode, PackhouseName,
-        TransporterAccount, TransporterName, 
-        DelTransportCostExcl, DestinationId, DestinationDescription
-    FROM [mkt]._uvDeliveryNoteHeader
+    AGENT.Account AgentAccount,AGENT.Name AgentName, 
+    DelQuantityBags DelTotalQuantity
+    ,PackhouseCode, PackhouseName,
+    TransporterAccount, TransporterName, 
+    DelTransportCostExcl, idDestination DestinationId, DestinationDescription
+    FROM mkt.ZZDeliveryNoteHeader HEA
+    JOIN mkt.[_uvMarketAgent] AGENT on AGENT.DCLink = HEA.DeliClientId
+    JOIN mkt.[_uvPackhouses] PAC on PAC.WhseLink = HEA.DelMarketId
+    JOIN mkt.[_uvMarketTransporter] TRANS on TRANS.TransporterAccount = HEA.DelTransporter
+    JOIN mkt.[_uvDestination] DEST on DEST.idDestination = HEA.DelDestinationId
     WHERE DelNoteNo = ?
     """, (del_note_no,))
     header = cursor.fetchone()
@@ -63,11 +67,29 @@ def fetch_delivery_note_lines(del_note_no):
     conn = create_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT DelLineIndex, ProductDescription,ProdUnitName,
-               DelLineQuantityBags, TotalQtySold, TotalQtyInvoiced
-        FROM [mkt].[_uvMarketDeliveryNote]
-        WHERE DelNoteNo = ?
-        ORDER BY DelLineIndex
+        SELECT
+            L.DelLineIndex,
+            P.ProductDescription,
+            COALESCE(PRJ.ProjectName, 'Unmapped BlockSeason') AS BlockSeasonName,
+            L.DelLineBlockSeasonId,
+            BS.BSSeasonYear,
+            BS.BSBlockNo,
+            BS.BSHa,
+            C.CropDescription,
+            V.VarietyCode,
+            L.DelLineQuantityBags,
+            ISNULL(T.DelLineTotalTotalQtySold, 0),
+            ISNULL(T.DelLineTotalTotalQtySoldInv, 0)
+        FROM [mkt].[ZZDeliveryNoteHeader] H
+        JOIN [mkt].[ZZDeliveryNoteLines] L ON L.DelHeaderId = H.DelIndex
+        LEFT JOIN mkt.ZZDeliveryNoteLineTotals T on T.DelLineId = L.DelLineIndex
+        LEFT JOIN [agr].[BlockSeasons] BS ON BS.IdBlockSeason = L.DelLineBlockSeasonId
+        LEFT JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+        LEFT JOIN [mkt]._uvMarketProduct P ON P.StockLink = L.DelLineStockId
+        LEFT JOIN [agr].[Crop] C ON C.IdCrop = BS.BSCropId
+        LEFT JOIN [agr].[Variety] V ON V.IdVariety = BS.BSVarietyId
+        WHERE H.DelNoteNo = ?
+        ORDER BY L.DelLineIndex
     """, (del_note_no,))
     lines = cursor.fetchall()
     # Convert to list of dicts for JSON
@@ -76,9 +98,15 @@ def fetch_delivery_note_lines(del_note_no):
             'dellineindex': row[0],
             'productdescription': row[1],
             'produnitname': row[2],
-            'dellinequantitybags': row[3],
-            'totalqtysold': row[4],
-            'totalqtyinvoiced': row[5]
+            'blockseasonid': row[3],
+            'seasonyear': row[4],
+            'blockno': row[5],
+            'hectares': float(row[6]) if row[6] is not None else None,
+            'crop': row[7],
+            'variety': row[8],
+            'dellinequantitybags': row[9],
+            'totalqtysold': row[10],
+            'totalqtyinvoiced': row[11]
         }
         for row in lines
     ]
@@ -361,7 +389,7 @@ def save_product():
 def save_productuction_unit():
     data = request.get_json()
     line_id = data.get('line_id')
-    production_unit_id = data.get('unit_id')
+    block_season_id = data.get('unit_id') or data.get('block_season_id')
     del_note_no = data.get('del_note_no')
     conn = create_db_connection()
     cursor = conn.cursor()
@@ -369,7 +397,8 @@ def save_productuction_unit():
     try:
         if del_note_no:
             cursor.execute("""
-                SELECT L.DelLineFarmId, ISNULL(DN.TotalQtyInvoiced, 0)
+                SELECT L.DelLineBlockSeasonId,
+                       ISNULL(DN.TotalQtyInvoiced, 0)
                 FROM [mkt].ZZDeliveryNoteLines L
                 JOIN [mkt].ZZDeliveryNoteHeader H ON H.DelIndex = L.DelHeaderId
                 LEFT JOIN [mkt]._uvMarketDeliveryNote DN ON DN.DelLineIndex = L.DelLineIndex
@@ -378,24 +407,45 @@ def save_productuction_unit():
             current_line = cursor.fetchone()
             if not current_line:
                 return jsonify({'error': 'Delivery note line not found'}), 404
+            cursor.execute("""
+                SELECT BS.BSProjectId
+                FROM [agr].[BlockSeasons] BS
+                JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+                WHERE BS.IdBlockSeason = ?
+            """, (block_season_id,))
+            new_season = cursor.fetchone()
+            if not new_season:
+                return jsonify({'error': 'Invalid, closed, fully sold or inactive BlockSeason'}), 400
             if not current_line[1]:
                 return jsonify({'error': 'The selected delivery note line has no invoiced quantity'}), 400
 
             cursor.execute("""
                 EXEC [mkt].[SIGChangeProcessedProject]
                     @DelNoteNo = ?,
-                    @OldProjectId = ?,
-                    @NewProjectId = ?
-            """, (del_note_no, current_line[0], production_unit_id))
+                    @DelLineIndex = ?,
+                    @NewBlockSeasonId = ?
+            """, (del_note_no, line_id, block_season_id))
             conn.commit()
-            return jsonify({'message': 'Project updated for all matching delivery note lines'})
+            return jsonify({'message': 'BlockSeason updated for the selected delivery note line'})
 
         query = """
             UPDATE [mkt].ZZDeliveryNoteLines
-            SET DelLineFarmId = ?
+            SET DelLineBlockSeasonId = ?
             WHERE DelLineIndex = ?
         """
-        cursor.execute(query, (production_unit_id, line_id))
+        cursor.execute("""
+            SELECT BS.BSProjectId
+            FROM [agr].[BlockSeasons] BS
+            JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            WHERE BS.IdBlockSeason = ?
+              AND ISNULL(BS.BSIsHarvestFullySold, 0) = 0
+              AND ISNULL(BS.BSIsActive, 1) = 1
+              AND PRJ.ActiveProject = 1
+        """, (block_season_id,))
+        new_season = cursor.fetchone()
+        if not new_season:
+            return jsonify({'error': 'Invalid, fully sold or inactive BlockSeason'}), 400
+        cursor.execute(query, (block_season_id, line_id))
         conn.commit()
         return jsonify({'message': 'Production unit updated successfully'})
     except Exception as e:
@@ -415,28 +465,36 @@ def get_delivery_note_project_lines():
     cursor = conn.cursor()
     try:
         cursor.execute("""
-            SELECT L.DelLineFarmId, PU.ProdUnitName
+            SELECT BS.IdBlockSeason, PRJ.ProjectName,
+                   BS.BSSeasonYear, BS.BSBlockNo,
+                   BS.BSHa, C.CropDescription, V.VarietyCode
             FROM [mkt].ZZDeliveryNoteHeader H
             JOIN [mkt].ZZDeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
-            LEFT JOIN [mkt]._uvMarketProdUnit PU ON PU.ProjectLink = L.DelLineFarmId
+            LEFT JOIN [agr].[BlockSeasons] BS ON BS.IdBlockSeason = L.DelLineBlockSeasonId
+            LEFT JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            LEFT JOIN [agr].[Crop] C ON C.IdCrop = BS.BSCropId
+            LEFT JOIN [agr].[Variety] V ON V.IdVariety = BS.BSVarietyId
             WHERE H.DelNoteNo = ? AND L.DelLineIndex = ?
         """, (del_note_no, line_id))
-        project = cursor.fetchone()
-        if not project:
+        season = cursor.fetchone()
+        if not season:
             return jsonify({'error': 'Delivery note line not found'}), 404
-
         cursor.execute("""
             SELECT L.DelLineIndex, P.ProductDescription
             FROM [mkt].ZZDeliveryNoteHeader H
             JOIN [mkt].ZZDeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
             LEFT JOIN [mkt]._uvMarketProduct P ON P.StockLink = L.DelLineStockId
-            WHERE H.DelNoteNo = ? AND L.DelLineFarmId = ?
-            ORDER BY L.DelLineIndex
-        """, (del_note_no, project[0]))
+            WHERE H.DelNoteNo = ? AND L.DelLineIndex = ?
+        """, (del_note_no, line_id))
         lines = [{'line_id': row[0], 'product': row[1]} for row in cursor.fetchall()]
+        season_name = (
+            f"{season[1] or '-'} | Block {season[3] or '-'} | "
+            f"{season[5] or '-'} | {season[6] or '-'} | "
+            f"{season[2] or '-'} | {season[4] if season[4] is not None else '-'} ha"
+        )
         return jsonify({
-            'project_id': project[0],
-            'project_name': project[1],
+            'block_season_id': season[0],
+            'project_name': season_name,
             'lines': lines
         })
     except Exception as e:
@@ -475,13 +533,13 @@ def get_producttion_units_api():
 
     try:
         # Get products using the existing function
-        products = get_production_unit_codes(cursor)
+        block_seasons = get_block_season_options(cursor)
         
         # Convert to list of dictionaries
         production_unit_list = [{
-            'UnitId': p['ProjectLink'],
+            'UnitId': p['IdBlockSeason'],
             'UnitName': p['display_name']
-        } for p in products]
+        } for p in block_seasons]
         
         return jsonify(production_unit_list)
     except Exception as e:
@@ -690,10 +748,23 @@ def update_line_quantities():
             if not header_row:
                 return jsonify({'success': False, 'message': 'Delivery note not found'}), 404
             header_id = header_row[0]
-            production_unit_id = production_unit_name_to_production_unit_id(new_line_info['prod_unit'], cursor)
+            block_season_id = new_line_info.get('block_season_id')
+            cursor.execute("""
+                SELECT BS.BSProjectId
+                FROM [agr].[BlockSeasons] BS
+                JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+                WHERE BS.IdBlockSeason = ?
+                  AND ISNULL(BS.BSIsHarvestFullySold, 0) = 0
+                  AND ISNULL(BS.BSIsActive, 1) = 1
+                  AND PRJ.ActiveProject = 1
+            """, (block_season_id,))
+            season = cursor.fetchone()
+            if not season:
+                return jsonify({'success': False, 'message': 'Invalid, fully sold or inactive BlockSeason'}), 400
+            production_unit_id = season[0]
             cursor.execute(
-                "INSERT INTO [mkt].ZZDeliveryNoteLines (DelHeaderId, DelLineStockId, DelLineFarmId, DelLineQuantityBags) VALUES (?, ?, ?, ?)",
-                (header_id, new_line_info['product_id'], production_unit_id, new_line_info['quantity'])
+                "INSERT INTO [mkt].ZZDeliveryNoteLines (DelHeaderId, DelLineStockId, DelLineBlockSeasonId, DelLineQuantityBags) VALUES (?, ?, ?, ?)",
+                (header_id, new_line_info['product_id'], block_season_id, new_line_info['quantity'])
             )
             conn.commit()  # commit insert so subsequent select finds it
             cursor.execute("SELECT TOP 1 DelLineIndex FROM [mkt].ZZDeliveryNoteLines WHERE DelHeaderId = ? ORDER BY DelLineIndex DESC", (header_id,))

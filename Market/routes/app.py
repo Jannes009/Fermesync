@@ -21,7 +21,7 @@ def get_sales():
         Agent,
         SalesDate,
         Product,
-        ProdUnitName,
+        ProjectName,
         SalesQty,
         SalesPrice,
         GrossSalesAmnt,
@@ -64,7 +64,7 @@ def get_sales():
         agent = row[2]       # Agent
         sales_date = row[3]  # SalesDate
         product = row[4]     # Product
-        prod_unit = row[5]   # ProdUnitName
+        prod_unit = row[5]   # ProjectName
         qty = row[6]         # SalesQty
         price = row[7]       # SalesPrice
         gross_amount = row[8] # GrossSalesAmnt

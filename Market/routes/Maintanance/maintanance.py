@@ -3,7 +3,7 @@ from flask_login import login_required
 from Core.auth import create_db_connection, close_db_connection
 from Market.routes.db_functions import (
     get_production_unit_codes, get_market_codes,
-    get_transporter_codes
+    get_transporter_codes, get_block_season_options
 )
 from pyodbc import IntegrityError
 from Market.routes.db_functions import get_products
@@ -249,7 +249,7 @@ def get_production_units():
     conn = create_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
-    SELECT ProjectLink, [ProdUnitCode] + '-' + [ProdUnitName] AS display_name
+    SELECT ProjectLink, [ProjectCode] + '-' + [ProjectName] AS display_name
     FROM [mkt].[_uvMarketProdUnit]
     ORDER BY display_name
     """)
@@ -259,6 +259,17 @@ def get_production_units():
         {"Code": row.ProjectLink, "Name": row.display_name} for row in units
     ]
     return jsonify(result)
+
+
+@market_bp.route('/maintanance/get_block_seasons', methods=['GET'])
+@login_required
+def get_block_seasons():
+    conn = create_db_connection()
+    cursor = conn.cursor()
+    try:
+        return jsonify(get_block_season_options(cursor))
+    finally:
+        close_db_connection(cursor, conn)
 
 @market_bp.route('/maintanance/get_packhouses', methods=['GET'])
 @login_required

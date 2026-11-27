@@ -3,7 +3,8 @@ from Core.auth import create_db_connection, close_db_connection
 import pyodbc as odbc
 from Market.routes.db_functions import (
     get_agent_codes, get_transporter_codes, get_production_unit_codes,
-    get_market_codes, get_products, get_destinations
+    get_market_codes, get_products, get_destinations, get_block_season_options,
+    get_block_season_project
 )
 import threading
 from flask_login import current_user
@@ -15,6 +16,7 @@ def fetch_dropdown_options(cursor):
         'agent_codes': get_agent_codes(cursor),
         'transporter_codes': get_transporter_codes(cursor),
         'production_unit_codes': get_production_unit_codes(cursor),
+        'block_season_options': get_block_season_options(cursor),
         'destinations': get_destinations(cursor),
         'market_codes': get_market_codes(cursor),
         'product_options': get_products(cursor)
@@ -42,36 +44,58 @@ def fetch_lines_data(request_form):
         'products': request_form.getlist('ZZProduct[]'),
         'quantities': request_form.getlist('ZZQuantityBags[]'),
         'prices': request_form.getlist('ZZEstimatedPrice[]'),
-        'unit': request_form.getlist('ZZProductionUnitLine[]')
+        'block_season': request_form.getlist('ZZProductionUnitLine[]')
     }
 
 def store_header(cursor, form_data):
+    block_season_id = form_data.get('ZZProductionUnitCode')
+    project_id = None
+    if block_season_id:
+        block_season = get_block_season_project(cursor, int(block_season_id))
+        if not block_season:
+            raise ValueError("The selected BlockSeason is closed, fully sold or inactive.")
+        project_id = block_season[1]
+
+    values = (
+        form_data['ZZAgentName'],
+        form_data['ZZDelNoteNo'],
+        form_data['ZZDelDate'],
+        project_id,
+        form_data['ZZTransporterCode'],
+        form_data['ZZTransporterCost'],
+        form_data['ZZMarket'],
+        form_data['ZZDestination'],
+    )
     cursor.execute("""
         INSERT INTO [mkt].ZZDeliveryNoteHeader 
         (DeliClientId, DelNoteNo, DelDate, DelFarmId, DelTransporter, DelTransportCostExcl, DelMarketId, DelDestinationId)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    """, tuple(form_data.values()))
+    """, values)
     cursor.connection.commit()
 
 def store_lines(cursor, header_id, line_data, linesId=None):
     total_quantity = 0
     count = 0
-    for product, quantity, price, unit, in zip(
-        line_data['products'], line_data['quantities'], line_data['prices'], line_data['unit']):
+    for product, quantity, price, block_season_id in zip(
+        line_data['products'], line_data['quantities'], line_data['prices'], line_data['block_season']):
         total_quantity += float(quantity)
+        block_season = get_block_season_project(cursor, int(block_season_id))
+        if not block_season:
+            raise ValueError("A selected BlockSeason is closed, fully sold or inactive.")
+        project_id = block_season[1]
         if linesId == None or len(linesId) <= count:
             cursor.execute("""
                 INSERT INTO [mkt].ZZDeliveryNoteLines 
-                (DelHeaderId, DelLineStockId, DelLineQuantityBags, DelLinePriceEstimate, DelLineFarmId)
-                VALUES (?, ?, ?, ?, ?)
-            """, (header_id, product, quantity, price, unit))
+                (DelHeaderId, DelLineStockId, DelLineQuantityBags, DelLinePriceEstimate, DelLineBlockSeasonId)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (header_id, product, quantity, price, block_season_id))
         else:
             
             cursor.execute("""
                         UPDATE [mkt].ZZDeliveryNoteLines 
-                        SET DelLineStockId = ?, DelLineQuantityBags = ?, DelLinePriceEstimate = ?, DelLineFarmId = ?
+                        SET DelLineStockId = ?, DelLineQuantityBags = ?, DelLinePriceEstimate = ?, DelLineBlockSeasonId = ?
                         WHERE DelLineIndex = ?
-            """, (product, quantity, price, unit, linesId[count]))
+            """, (product, quantity, price, block_season_id, linesId[count]))
         count+=1
     cursor.connection.commit()
     return total_quantity

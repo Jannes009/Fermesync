@@ -66,14 +66,14 @@
         </div>
     </div>
 
-    <!-- Row 4: Production Unit -->
+    <!-- Row 4: Default BlockSeason -->
     <div class="form-row">
         <div class="form-group" style="grid-column: span 3;">
-            <label for="ZZProductionUnit">Default Production Unit:</label>
+            <label for="ZZProductionUnit">Default BlockSeason:</label>
             <select name="ZZProductionUnitCode" class="searchable-dropdown">
-                <option value="" disabled selected>Select a Production Unit</option>
-                {% for production_unit in production_unit_codes %}
-                    <option value="{{ production_unit.ProjectLink }}">{{ production_unit.display_name }}</option>
+                <option value="" disabled selected>Select a BlockSeason</option>
+                {% for block_season in block_season_options %}
+                    <option value="{{ block_season.IdBlockSeason }}">{{ block_season.display_name }}</option>
                 {% endfor %}
             </select>
         </div>

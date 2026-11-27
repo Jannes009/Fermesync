@@ -214,9 +214,14 @@ def get_consignment_details(consignment_id):
     """
     
     matches_query = """
-    Select DelLineIndex ,Product ,Variety ,Class ,Mass ,Size ,Brand ,DelLineQuantityBags
-    from [mkt].DelNoteLineLookup
-    Where DelNoteNo = ?
+    Select 
+    LIN.DelLineIndex ,Product ,Variety ,Class ,Mass
+	,Size ,Brand ,DelLineQuantityBags	
+    from [mkt].[ZZDeliveryNoteHeader] HEA
+    JOIN [mkt].[ZZDeliveryNoteLines] LIN on LIN.DelHeaderId = HEA.DelIndex
+    JOIN [mkt].[ZZProductStockItem] STK
+    on STK.ProductEvoStockLink = LIN.DelLineStockId
+    Where DelNoteNo = ? and ConsignmentID is NULL
     """
     try:
         conn = create_db_connection()

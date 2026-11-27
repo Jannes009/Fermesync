@@ -677,7 +677,7 @@ window.changeProductionUnit = function(lineId, currentProdUnit, delNoteNo, qtyIn
         <div style="text-align: left; font-size: 0.95rem;">
           <div style="margin-bottom: 1rem;">
             <label style="display: block; margin-bottom: 0.5rem; font-weight: 600; color: #334155;">
-              Current Project
+              Current BlockSeason
             </label>
             <div style="padding: 0.75rem; background: #f8fafc; border-radius: 8px; color: #475569; border: 1px solid #e2e8f0;">
               ${escapeHtml(oldProjectName || 'Unknown project')}
@@ -685,7 +685,7 @@ window.changeProductionUnit = function(lineId, currentProdUnit, delNoteNo, qtyIn
           </div>
           ${isInvoiced ? `
             <div style="margin-bottom: 1rem; padding: 0.75rem; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 6px; color: #9a3412;">
-              Changing the project will update every line listed below and the project on their processed invoices.
+              Changing the BlockSeason will update the selected line and its processed invoice project.
             </div>
             <ul style="max-height: 180px; overflow-y: auto; margin-bottom: 1rem; padding-left: 1.5rem; text-align: left;">
               ${affectedLinesHtml}
@@ -693,10 +693,10 @@ window.changeProductionUnit = function(lineId, currentProdUnit, delNoteNo, qtyIn
           ` : ''}
           <div style="margin-bottom: 1rem;">
             <label style="display: block; margin-bottom: 0.5rem; font-weight: 600; color: #334155;">
-              New Project
+              New BlockSeason
             </label>
             <select id="prodUnitSelect" class="form-select" style="width: 100%; padding: 0.5rem; border: 1px solid #d1d5db; border-radius: 8px; background: white; color: #111827;">
-              <option value="">Select a project...</option>
+              <option value="">Select a BlockSeason...</option>
               ${units.map(unit => `<option value="${escapeHtml(unit.UnitId)}">${escapeHtml(unit.UnitName)}</option>`).join('')}
             </select>
           </div>
@@ -704,24 +704,24 @@ window.changeProductionUnit = function(lineId, currentProdUnit, delNoteNo, qtyIn
       `;
 
       Swal.fire({
-        title: isInvoiced ? 'Change Project for Delivery Note Lines' : 'Change Project',
+        title: isInvoiced ? 'Change BlockSeason for Delivery Line' : 'Change BlockSeason',
         html: modalHtml,
         showCancelButton: true,
-        confirmButtonText: isInvoiced ? 'Change All Listed Lines' : 'Save',
+        confirmButtonText: 'Save',
         cancelButtonText: 'Cancel',
         width: isInvoiced ? 700 : 600,
         didOpen: () => {
           $('#prodUnitSelect').select2({
             dropdownParent: $('.swal2-container'),
             width: '100%',
-            placeholder: 'Search for a project...',
+            placeholder: 'Search for a BlockSeason...',
             allowClear: true
           });
         },
         preConfirm: () => {
           const selectedUnit = document.getElementById('prodUnitSelect').value;
           if (!selectedUnit) {
-            Swal.showValidationMessage('Please select a project');
+            Swal.showValidationMessage('Please select a BlockSeason');
             return false;
           }
           return selectedUnit;
@@ -746,7 +746,7 @@ window.changeProductionUnit = function(lineId, currentProdUnit, delNoteNo, qtyIn
           .then(() => {
             Swal.fire({
               title: 'Success!',
-              text: isInvoiced ? 'Project updated for all listed delivery note lines.' : 'Project updated successfully.',
+              text: 'BlockSeason updated for the selected delivery line.',
               icon: 'success',
               timer: 1500,
               showConfirmButton: false

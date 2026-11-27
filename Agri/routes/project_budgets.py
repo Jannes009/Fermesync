@@ -217,7 +217,8 @@ def create_project_budget(block_season_id):
             FROM cmn._uvProject PRJ
             JOIN agr.BlockSeasons BS ON BS.BSProjectId = PRJ.ProjectLink
             LEFT JOIN agr.Crop C ON C.IdCrop = BS.BSCropId
-            WHERE BS.IdBlockSeason = ? AND PRJ.MainProjectLink IN ({placeholders})
+            WHERE BS.IdBlockSeason = ? AND PRJ.ActiveProject = 1
+              AND PRJ.MainProjectLink IN ({placeholders})
             """,
             [block_season_id, *projects],
         )
@@ -599,7 +600,7 @@ def _create_project_budget_from_template(block_season_id, template_id, status):
             SELECT PRJ.ProjectName, PRJ.ProjectCode, BS.BSProjectId, BS.BSPlantDate, BS.BSHa
             FROM agr.BlockSeasons BS
             JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
-            WHERE BS.IdBlockSeason = ?
+            WHERE BS.IdBlockSeason = ? AND PRJ.ActiveProject = 1
             """,
             (block_season_id,),
         )

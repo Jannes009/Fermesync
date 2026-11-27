@@ -167,7 +167,8 @@ def setup():
     cur.execute(f"""
         SELECT ProjectLink, ProjectCode, ProjectName
         FROM [cmn]._uvProject
-        WHERE MainProjectLink IN ({','.join(['?'] * len(current_user.projects))}) 
+        WHERE ActiveProject = 1
+          AND MainProjectLink IN ({','.join(['?'] * len(current_user.projects))}) 
         ORDER BY ProjectCode
     """, current_user.projects)
     projects = cur.fetchall()
@@ -231,8 +232,7 @@ def setup():
         pa.BSDefaultWaterPerHa,
         pa.BSDefaultWaterPerTank,
         pa.BSIsActive,
-        pa.BSIsHarvestFullySold,
-        pa.BSIsClosed
+        pa.BSIsHarvestFullySold
     FROM agr.BlockSeasons PA
     JOIN cmn._uvProject PRJ on PRJ.ProjectLink = PA.BSProjectId
     LEFT JOIN agr.Farm F on F.IdFarm = PA.BSFarmId
@@ -244,6 +244,7 @@ def setup():
     Order BY PRJ.ProjectName, PA.BSSeasonYear DESC, PA.BSBlockNo
     """, current_user.projects)
     block_seasons = cur.fetchall()
+    print(f"Fetched {len(block_seasons)} block seasons for user {current_user.username} with projects {current_user.projects}")
 
     conn.close()
     season_years = sorted(
@@ -251,7 +252,7 @@ def setup():
         | {date.today().year},
         reverse=True,
     )
-
+    print(f"Available season years: {season_years}")
     return render_template(
         "agri_maintanance.html",
         farms=farms,
@@ -370,7 +371,8 @@ def add_block_season():
         cur.execute(
             f"""
             SELECT 1 FROM cmn._uvProject
-            WHERE ProjectLink = ? AND MainProjectLink IN ({group_placeholders})
+            WHERE ProjectLink = ? AND ActiveProject = 1
+              AND MainProjectLink IN ({group_placeholders})
             """,
             [project_id, *current_user.projects],
         )
@@ -393,10 +395,9 @@ def add_block_season():
                  BSIsHarvestFullySold, BSFarmId, BSFieldId, BSWhseId,
                  BSDefaultSprayMethodId, BSDefaultDose, BSDefaultWaterPerHa,
                  BSDefaultWaterPerTank, BSHarvestDate, BS80PercPetalFallDate,
-                 BSIsClosed,
                  BSCreatedAt, BSModifiedAt)
             OUTPUT INSERTED.IdBlockSeason
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, GETDATE(), GETDATE())
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE())
             """,
             (
                 project_id, season_year,
@@ -530,7 +531,7 @@ def update_block_season():
     try:
         cur.execute(
             """
-            SELECT BSProjectId, BSIsClosed FROM agr.BlockSeasons
+            SELECT BSProjectId FROM agr.BlockSeasons
             WHERE IdBlockSeason = ?
               AND BSProjectId IN (
                   SELECT ProjectLink FROM cmn._uvProject
@@ -542,8 +543,6 @@ def update_block_season():
         existing = cur.fetchone()
         if not existing:
             abort(404)
-        if existing.BSIsClosed:
-            return jsonify({"success": False, "message": "This Block Season is closed. Reopen it before editing."}), 409
         cur.execute(
             """
             SELECT IdBlockSeason FROM agr.BlockSeasons WITH (UPDLOCK, HOLDLOCK)
@@ -563,7 +562,7 @@ def update_block_season():
                 BSDefaultWaterPerHa = ?, BSDefaultWaterPerTank = ?, BSHarvestDate = ?,
                 BS80PercPetalFallDate = ?, BSModifiedAt = GETDATE()
             OUTPUT INSERTED.IdBlockSeason
-            WHERE IdBlockSeason = ? AND ISNULL(BSIsClosed, 0) = 0
+            WHERE IdBlockSeason = ?
             """,
             (
                 season_year, data.get("crop_id") or None, data.get("variety_id") or None,
@@ -581,7 +580,7 @@ def update_block_season():
         )
         if not cur.fetchone():
             conn.rollback()
-            return jsonify({"success": False, "message": "This Block Season was closed before the update completed."}), 409
+            return jsonify({"success": False, "message": "This Block Season was removed before the update completed."}), 409
         conn.commit()
         return jsonify({"success": True})
     except Exception:
@@ -608,7 +607,7 @@ def update_block_season_harvest_status(block_season_id):
     try:
         cur.execute(
             f"""
-            SELECT BS.BSIsClosed
+            SELECT BS.IdBlockSeason
             FROM agr.BlockSeasons BS WITH (UPDLOCK, ROWLOCK)
             JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
             WHERE BS.IdBlockSeason = ?
@@ -619,20 +618,18 @@ def update_block_season_harvest_status(block_season_id):
         season = cur.fetchone()
         if not season:
             abort(404)
-        if season.BSIsClosed:
-            return jsonify({"success": False, "message": "This Block Season is closed. Reopen it before changing harvest status."}), 409
         cur.execute(
             """
             UPDATE agr.BlockSeasons
             SET BSIsHarvestFullySold = ?, BSModifiedAt = GETDATE()
             OUTPUT INSERTED.IdBlockSeason
-            WHERE IdBlockSeason = ? AND ISNULL(BSIsClosed, 0) = 0
+            WHERE IdBlockSeason = ?
             """,
             (1 if data["is_harvest_fully_sold"] else 0, block_season_id),
         )
         if not cur.fetchone():
             conn.rollback()
-            return jsonify({"success": False, "message": "This Block Season was closed before the update completed."}), 409
+            return jsonify({"success": False, "message": "This Block Season was removed before the update completed."}), 409
         conn.commit()
         return jsonify({"success": True, "is_harvest_fully_sold": data["is_harvest_fully_sold"]})
     except Exception:
@@ -640,65 +637,6 @@ def update_block_season_harvest_status(block_season_id):
         raise
     finally:
         conn.close()
-
-
-def _set_block_season_closed(block_season_id, is_closed):
-    _require_agri_setup_permission()
-    project_groups = list(current_user.projects or [])
-    if not project_groups:
-        abort(404)
-    placeholders = ",".join("?" for _ in project_groups)
-    conn = create_db_connection()
-    cur = conn.cursor()
-    try:
-        cur.execute(
-            f"""
-            SELECT BS.BSIsClosed
-            FROM agr.BlockSeasons BS WITH (UPDLOCK, ROWLOCK)
-            JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
-            WHERE BS.IdBlockSeason = ?
-              AND PRJ.MainProjectLink IN ({placeholders})
-            """,
-            [block_season_id, *project_groups],
-        )
-        season = cur.fetchone()
-        if not season:
-            abort(404)
-        if bool(season.BSIsClosed) == is_closed:
-            return jsonify({"success": True, "is_closed": is_closed})
-        cur.execute(
-            """
-            UPDATE agr.BlockSeasons
-            SET BSIsClosed = ?, BSModifiedAt = GETDATE()
-            OUTPUT INSERTED.IdBlockSeason
-            WHERE IdBlockSeason = ?
-              AND ISNULL(BSIsClosed, 0) = ?
-            """,
-            (1 if is_closed else 0, block_season_id, 0 if is_closed else 1),
-        )
-        if not cur.fetchone():
-            conn.rollback()
-            return jsonify({"success": False, "message": "The Block Season status changed before this update completed."}), 409
-        conn.commit()
-        return jsonify({"success": True, "is_closed": is_closed})
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
-
-
-@agri_bp.route("/setup/blockseason/<int:block_season_id>/close", methods=["POST"])
-@login_required
-def close_block_season(block_season_id):
-    return _set_block_season_closed(block_season_id, True)
-
-
-@agri_bp.route("/setup/blockseason/<int:block_season_id>/reopen", methods=["POST"])
-@login_required
-def reopen_block_season(block_season_id):
-    return _set_block_season_closed(block_season_id, False)
-
 
 @agri_bp.route('/setup/field', methods=['POST'])
 @login_required

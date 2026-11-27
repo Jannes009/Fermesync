@@ -719,13 +719,14 @@ window.saveQuantityChanges = function() {
     if (newLine) {
         const productSelect = newLine.querySelector('.product-select');
         const product_id = productSelect ? productSelect.value : null;
-        const prod_unit = newLine.querySelector('td:nth-child(3)')?.textContent?.trim() || '';
+        const blockSeasonSelect = newLine.querySelector('.block-season-select');
+        const block_season_id = blockSeasonSelect ? blockSeasonSelect.value : null;
         const qtyInput = newLine.querySelector('.quantity-input');
         const quantity = qtyInput ? parseInt(qtyInput.value) || 0 : 0;
         const delNoteNo = window.delNoteNo
         new_line_info = {
             product_id,
-            prod_unit,
+            block_season_id,
             quantity,
             delNoteNo
         };
@@ -868,7 +869,11 @@ window.addDeliveryLine = function() {
                         ${productOptions}
                     </select>
                 </td>
-                <td>${lastProdUnit}</td>
+                <td>
+                    <select class="form-control block-season-select searchable-dropdown" style="width: 280px;">
+                        <option value="">Select a BlockSeason...</option>
+                    </select>
+                </td>
                 <td>
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <span class="quantity-display" style="display:none"></span>
@@ -879,6 +884,17 @@ window.addDeliveryLine = function() {
                 <td>0</td>
             `;
             tbody.appendChild(newRow);
+
+            fetch('/market/maintanance/get_block_seasons')
+                .then(response => response.json())
+                .then(seasons => {
+                    const select = newRow.querySelector('.block-season-select');
+                    seasons.forEach(season => {
+                        select.appendChild(new Option(season.display_name, season.IdBlockSeason));
+                    });
+                    $(select).select2({ width: '100%' });
+                })
+                .catch(error => console.error('Could not load BlockSeasons:', error));
 
             // Initialize select2 for the new product dropdown with custom matcher
             $(newRow).find('.product-select').select2({

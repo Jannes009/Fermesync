@@ -55,13 +55,68 @@ def get_destinations(cursor):
 
 def get_production_unit_codes(cursor):
     query = """
-    SELECT ProjectLink, [ProdUnitCode] + '-' + [ProdUnitName] AS display_name FROM [mkt].[_uvMarketProdUnit]
+    SELECT ProjectLink, [ProjectCode] + '-' + [ProjectName] AS display_name FROM [mkt].[_uvMarketProdUnit]
     ORDER BY display_name 
     """
     cursor.execute(query)
     rows = cursor.fetchall()
     columns = [col[0] for col in cursor.description]
     return [dict(zip(columns, row)) for row in rows]
+
+
+def get_block_season_options(cursor):
+    cursor.execute("""
+        SELECT
+            BS.IdBlockSeason,
+            BS.BSProjectId,
+            BS.BSSeasonYear,
+            BS.BSBlockNo,
+            BS.BSHa,
+            BS.BSPlantDate,
+            BS.BSHarvestDate,
+            PRJ.ProjectCode,
+            PRJ.ProjectName,
+            C.CropDescription,
+            V.VarietyCode,
+            BS.BSIsActive,
+            BS.BSIsHarvestFullySold
+        FROM [agr].[BlockSeasons] BS
+        JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+        LEFT JOIN [agr].[Crop] C ON C.IdCrop = BS.BSCropId
+        LEFT JOIN [agr].[Variety] V ON V.IdVariety = BS.BSVarietyId
+        WHERE ISNULL(BS.BSIsHarvestFullySold, 0) = 0
+          AND ISNULL(BS.BSIsActive, 1) = 1
+          AND PRJ.ActiveProject = 1
+        ORDER BY BS.BSSeasonYear DESC, PRJ.ProjectName, BS.BSBlockNo
+    """)
+    rows = cursor.fetchall()
+    columns = [column[0] for column in cursor.description]
+    options = [dict(zip(columns, row)) for row in rows]
+    for option in options:
+        project = option.get("ProjectName") or option.get("ProjectCode") or str(option["BSProjectId"])
+        crop = option.get("CropDescription") or "-"
+        variety = option.get("VarietyCode") or "-"
+        block_no = option.get("BSBlockNo") or "-"
+        season = option.get("BSSeasonYear")
+        hectares = option.get("BSHa")
+        option["display_name"] = (
+            f"{project} | Block {block_no} | {crop} | {variety} | "
+            f"{season} | {hectares if hectares is not None else '-'} ha"
+        )
+    return options
+
+
+def get_block_season_project(cursor, block_season_id):
+    cursor.execute("""
+        SELECT BS.IdBlockSeason, BS.BSProjectId
+        FROM [agr].[BlockSeasons] BS
+        JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+        WHERE BS.IdBlockSeason = ?
+          AND ISNULL(BS.BSIsHarvestFullySold, 0) = 0
+          AND ISNULL(BS.BSIsActive, 1) = 1
+          AND PRJ.ActiveProject = 1
+    """, (block_season_id,))
+    return cursor.fetchone()
 
 
 def get_products(cursor):
@@ -94,7 +149,7 @@ def transporter_account_to_transporter_name(transporterAccount,cursor):
     return transporter_name
 
 def project_link_to_production_unit_name(projectLink,cursor):
-    query = "SELECT ProjectLink, [ProdUnitCode] + '-' + [ProdUnitName] AS display_name FROM [mkt].[_uvMarketProdUnit] WHERE [ProjectLink] = ?"
+    query = "SELECT ProjectLink, [ProjectCode] + '-' + [ProjectName] AS display_name FROM [mkt].[_uvMarketProdUnit] WHERE [ProjectLink] = ?"
     cursor.execute(query,(projectLink,))
     production_unit_name = cursor.fetchone()
     return production_unit_name
@@ -121,7 +176,7 @@ def get_invoice_id(invoiceNumber, cursor):
     return int(invoice_id[0])
 
 def production_unit_name_to_production_unit_id(productionUnitName, cursor):
-    query = "Select ProjectLink from [mkt].[_uvMarketProdUnit] Where ProdUnitName = ?"
+    query = "Select ProjectLink from [mkt].[_uvMarketProdUnit] Where ProjectName = ?"
     cursor.execute(query,(productionUnitName,))
     production_unit_id = cursor.fetchone()
     return int(production_unit_id[0])
