@@ -133,7 +133,7 @@
       <a href="{{ url_for('admin.manage_users') }}" role="menuitem"><i class="fas fa-users-gear" aria-hidden="true"></i> Manage Users</a>
       {% endif %}
       {% if "AGR_MAIN" in current_user.permissions %}
-      <a href="/agri/setup" role="menuitem"><i class="fas fa-screwdriver-wrench" aria-hidden="true"></i> Agri Maintenance</a>
+      <a href="{{ url_for('maintenance.maintenance_page', module='agri') }}" role="menuitem"><i class="fas fa-screwdriver-wrench" aria-hidden="true"></i> Agri Maintenance</a>
       {% endif %}
       {% if "SPRAY_REC_CREATE" in current_user.permissions or "SPRAY_REC_VIEW" in current_user.permissions %}
       <a href="/agri/settings" role="menuitem"><i class="fas fa-mobile-screen-button" aria-hidden="true"></i> Device Settings</a>

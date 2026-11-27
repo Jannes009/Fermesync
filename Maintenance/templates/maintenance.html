@@ -1,0 +1,202 @@
+{% extends "market_base.html" if active_module == "market" else "inventory_base.html" %}
+
+{% block title %}Maintenance{% endblock %}
+
+{% block head %}
+<style>
+  .maintenance-page { max-width: 1280px; margin: 0 auto; padding: 1.25rem; color: var(--primary-text); }
+.maintenance-header { margin-bottom: 1rem; }
+.maintenance-header h1 { margin: .15rem 0 0; font-size: 1.5rem; }
+.maintenance-eyebrow { margin: 0; color: var(--secondary-text); font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; }
+.maintenance-layout { display:block; }
+.maintenance-nav { display:flex; flex-direction:row; gap:.25rem; overflow-x:auto; background:var(--container-bg); border:1px solid var(--input-border); border-radius:8px; padding:.45rem; margin-bottom:1rem; }
+.maintenance-nav-item { display:flex; align-items:center; gap:.65rem; width:auto; flex:none; min-height:42px; border:0; border-radius:6px; background:transparent; color:var(--secondary-text); cursor:pointer; padding:.55rem .65rem; text-align:left; font-weight:600; white-space:nowrap; }
+.maintenance-nav-item i { width:18px; text-align:center; }
+.maintenance-nav-item:hover { background:var(--muted-bg); color:var(--primary-text); }
+.maintenance-nav-item.active { background:var(--button-bg); color:var(--button-text); }
+.maintenance-content { min-width:0; }
+.maintenance-section { display:none; background:var(--container-bg); border:1px solid var(--input-border); border-radius:8px; }
+.maintenance-section.active { display:block; }
+.maintenance-section-heading { padding:.85rem 1rem; border-bottom:1px solid var(--input-border); }
+.maintenance-section-heading h2 { margin:0; font-size:1.05rem; }
+.maintenance-table-wrap { overflow-x:auto; }
+.maintenance-table { width:100%; border-collapse:collapse; font-size:.875rem; }
+.maintenance-table th,.maintenance-table td { padding:.65rem .75rem; border-bottom:1px solid var(--table-border); text-align:left; white-space:nowrap; }
+.maintenance-table th { color:var(--table-header-text); background:var(--table-header-bg); font-weight:700; }
+.maintenance-table td { color:var(--primary-text); }
+.maintenance-loading,.maintenance-empty { padding:1.25rem; color:var(--secondary-text); }
+.maintenance-actions { display:flex; gap:.35rem; }
+.maintenance-btn { border:1px solid var(--input-border); border-radius:5px; background:var(--container-bg); color:var(--primary-text); padding:.35rem .55rem; cursor:pointer; }
+.maintenance-btn.primary { border-color:var(--button-bg); background:var(--button-bg); color:var(--button-text); }
+.maintenance-btn.danger { border-color:#b42318; color:#b42318; }
+.maintenance-inline-input { width:90px; border:1px solid var(--input-border); border-radius:5px; padding:.35rem; background:var(--container-bg); color:var(--primary-text); }
+.maintenance-status { display:inline-flex; align-items:center; gap:.35rem; }
+.block-season-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem; padding:.85rem; }
+.block-season-card { border:1px solid var(--input-border); border-radius:8px; background:radial-gradient(ellipse at bottom right, color-mix(in srgb, var(--crop-colour,#4d7c0f) 70%, transparent), transparent 68%), color-mix(in srgb, var(--farm-colour,#2e7d32) 2%, var(--container-bg)); padding:.8rem; }
+.block-season-card-head { display:flex; justify-content:space-between; gap:.75rem; align-items:flex-start; }
+.block-season-card h3 { margin:0; font-size:.98rem; }
+.block-season-summary { margin-top:.25rem; color:var(--secondary-text); font-size:.82rem; }
+.block-season-state { display:inline-flex; align-items:center; border-radius:999px; padding:.18rem .48rem; font-size:.72rem; font-weight:700; background:#e8f5e9; color:#256b2e; white-space:nowrap; }
+.block-season-state.inactive { background:#edf0f3; color:#64748b; }
+.block-season-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem .8rem; margin-top:.75rem; }
+.block-season-meta div { min-width:0; }
+.block-season-meta span { display:block; color:var(--secondary-text); font-size:.72rem; }
+.block-season-meta strong { display:block; margin-top:.12rem; font-size:.82rem; overflow-wrap:anywhere; }
+.block-season-project-status { margin-left:.35rem; font-size:.78rem; }
+.block-season-project-status.muted { color:#7f8790; }
+.block-season-project-status.warning { color:#e00000; }
+.block-season-permissions { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.7rem; }
+.block-season-permission { display:inline-flex; align-items:center; gap:.3rem; padding:.2rem .48rem; border-radius:999px; background:color-mix(in srgb, #2f7d32 11%, var(--container-bg)); color:var(--primary-text); font-size:.72rem; }
+.block-season-permission.unavailable { background:var(--muted-bg); color:var(--secondary-text); }
+.maintenance-toggle { display:inline-flex; align-items:center; gap:.45rem; font-size:.78rem; color:var(--secondary-text); cursor:pointer; }
+.maintenance-toggle input { accent-color:#2f7d32; }
+.maintenance-toggle strong { color:var(--primary-text); }
+.farm-table-id { color:var(--secondary-text); }
+.farm-identity { display:inline-flex; align-items:center; gap:.55rem; }
+.farm-icon { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:50%; color:#fff; flex:none; }
+.people-create-form { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; padding:.75rem; border-bottom:1px solid var(--input-border); }
+.people-farm-list { display:flex; flex-wrap:wrap; gap:.4rem; }
+.people-farm-list label { display:inline-flex; align-items:center; gap:.25rem; }
+.people-table-name { width:190px; }
+.block-season-farm { display:inline-block; padding:.1rem .35rem; border-radius:4px; background:color-mix(in srgb, var(--farm-colour,#2e7d32) 80%, transparent); color:white; font-size:.72rem; }
+.block-season-card-actions { display:flex; justify-content:flex-end; align-items:center; gap:.35rem; margin-top:.65rem; }
+.block-season-lock-note { align-self:center; color:var(--secondary-text); font-size:.72rem; }
+.block-season-identity-lock { margin:0 0 .6rem; padding:.45rem .55rem; border-radius:5px; background:var(--muted-bg); color:var(--secondary-text); font-size:.75rem; }
+.maintenance-form-section.identification select:disabled,.maintenance-form-section.identification input:disabled { opacity:.65; cursor:not-allowed; }
+.block-season-summary-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.65rem; padding:.75rem .85rem 0; }
+.block-season-summary-card { border:1px solid var(--input-border); border-radius:7px; padding:.6rem .75rem; background:var(--muted-bg); }
+.block-season-summary-card span { display:block; color:var(--secondary-text); font-size:.72rem; }
+.block-season-summary-card strong { display:block; margin-top:.15rem; font-size:1.1rem; }
+.block-season-tools { display:grid; gap:.6rem; padding:.75rem .85rem 0; }
+.block-season-tabs { display:flex; gap:.4rem; }
+.block-season-tab { border:1px solid var(--input-border); border-radius:999px; background:var(--container-bg); color:var(--secondary-text); padding:.35rem .7rem; cursor:pointer; }
+.block-season-tab.active { background:var(--button-bg); border-color:var(--button-bg); color:var(--button-text); }
+.block-season-filters { display:grid; grid-template-columns:repeat(5,minmax(120px,1fr)); gap:.45rem; }
+.block-season-filters input,.block-season-filters select { min-width:0; border:1px solid var(--input-border); border-radius:5px; background:var(--container-bg); color:var(--primary-text); padding:.45rem .5rem; }
+.row-edit-field { display:none; }
+tr.is-editing .row-edit-field { display:inline-flex; }
+tr.is-editing .row-view-value,.row-edit-buttons { display:none; }
+tr.is-editing .row-edit-buttons { display:inline-flex; }
+tr.is-editing [data-row-edit] { display:none; }
+.maintenance-section-heading { display:flex; justify-content:space-between; align-items:center; gap:.5rem; }
+.maintenance-modal-backdrop { position:fixed; inset:0; z-index:1000; display:flex; align-items:center; justify-content:center; padding:1rem; background:rgba(15,23,42,.48); }
+
+.maintenance-modal { width:min(820px,100%); max-height:calc
+(100vh - 2rem); overflow:auto; background:var(--container-bg); color:var(--primary-text); border:1px solid var(--input-border); border-radius:10px; box-shadow:0 18px 50px rgba(15,23,42,.25); }
+.maintenance-modal form { display:flex; flex-direction:column; }
+.maintenance-modal-header { position:sticky; top:0; z-index:2; display:flex; justify-content:space-between; align-items:center; padding:.75rem 1rem; border-bottom:1px solid var(--input-border); background:var(--container-bg); }
+.maintenance-modal-header h2 { margin:0; font-size:1.05rem; }
+.maintenance-modal-close { border:0; background:transparent; color:var(--secondary-text); cursor:pointer; font-size:1.15rem; }
+.maintenance-form-sections { display:grid; gap:.65rem; padding:.75rem; overflow-y:auto; }
+.maintenance-form-section { border:1px solid var(--input-border); border-radius:8px; padding:.7rem .8rem; background:color-mix(in srgb, var(--muted-bg) 35%, var(--container-bg)); }
+.maintenance-form-section h3 { margin:0 0 .6rem; font-size:.88rem; }
+.maintenance-form-section.identification { background:color-mix(in srgb, var(--button-bg) 5%, var(--container-bg)); }
+.maintenance-form-section.production { background:color-mix(in srgb, #2f7d32 5%, var(--container-bg)); }
+.maintenance-form-section.availability { border-color:color-mix(in srgb, #2f7d32 38%, var(--input-border)); background:color-mix(in srgb, #2f7d32 7%, var(--container-bg)); }
+.maintenance-form-section.agricultural { background:var(--muted-bg); }
+.maintenance-section-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem .7rem; }
+.maintenance-section-grid.production-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.maintenance-section-grid label { display:flex; flex-direction:column; gap:.22rem; color:var(--secondary-text); font-size:.75rem; }
+.maintenance-section-grid input,.maintenance-section-grid select { width:100%; min-height:34px; border:1px solid var(--input-border); border-radius:6px; padding:.38rem .5rem; background:var(--container-bg); color:var(--primary-text); box-sizing:border-box; }
+.availability-parent { display:flex; align-items:center; justify-content:space-between; gap:.75rem; padding:.55rem .65rem; border:1px solid var(--input-border); border-radius:7px; background:var(--container-bg); }
+.availability-parent strong { display:block; font-size:.8rem; }
+.availability-parent p { margin:.12rem 0 0; color:var(--secondary-text); font-size:.72rem; }
+.availability-permissions { margin:.55rem 0 0 1rem; padding:.55rem .7rem; border:1px solid var(--input-border); border-radius:7px; background:color-mix(in srgb, var(--container-bg) 80%, #2f7d32); transition:opacity .15s ease; }
+.availability-permissions.is-disabled { opacity:.5; }
+.availability-permissions-title { margin:0 0 .4rem; color:var(--secondary-text); font-size:.7rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+.availability-permission-row { display:flex; align-items:center; justify-content:space-between; gap:.75rem; padding:.3rem 0; color:var(--primary-text); font-size:.76rem; }
+.availability-disabled-note { margin:.35rem 0 0; color:var(--secondary-text); font-size:.72rem; }
+.maintenance-switch-label { display:inline-flex; align-items:center; gap:.5rem; color:var(--primary-text); font-size:.78rem; cursor:pointer; }
+.maintenance-switch-control { position:relative; display:inline-flex; width:42px; height:24px; flex:none; }
+.maintenance-switch-control input { position:absolute; inset:0; z-index:1; width:42px; height:24px; margin:0; opacity:0; cursor:pointer; }
+.maintenance-switch-track { width:42px; height:24px; border-radius:999px; background:#9299a3; transition:background .16s ease; }
+.maintenance-switch-track::after { content:""; display:block; width:18px; height:18px; margin:3px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25); transition:transform .16s ease; }
+.maintenance-switch-control input:checked + .maintenance-switch-track { background:#287a38; }
+.maintenance-switch-control input:checked + .maintenance-switch-track::after { transform:translateX(18px); }
+.maintenance-switch-control input:focus-visible + .maintenance-switch-track { outline:2px solid var(--button-bg); outline-offset:2px; }
+.maintenance-switch-control input:disabled { cursor:not-allowed; }
+.maintenance-switch-control input:disabled + .maintenance-switch-track { background:#c7cbd0; }
+.maintenance-switch-control input:disabled:checked + .maintenance-switch-track { background:#82a58a; }
+.maintenance-switch-control input:disabled + .maintenance-switch-track::after { box-shadow:none; }
+.maintenance-switch-state { min-width:1.55rem; color:var(--secondary-text); font-size:.65rem; font-weight:700; text-transform:uppercase; }
+.maintenance-modal-footer { position:sticky; bottom:0; display:flex; justify-content:flex-end; gap:.45rem; padding:.65rem 1rem; border-top:1px solid var(--input-border); background:var(--container-bg); }
+@media (max-width: 900px) {
+  .maintenance-nav-item { width:auto; flex:none; }
+  .block-season-grid { grid-template-columns:1fr; }
+  .block-season-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .block-season-summary-grid { grid-template-columns:1fr; }
+  .maintenance-section-grid.production-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 560px) {
+  .maintenance-modal-backdrop { padding:.5rem; }
+  .maintenance-modal { max-height:calc(100vh - 1rem); }
+  .maintenance-form-sections { padding:.5rem; }
+  .maintenance-form-section { padding:.6rem; }
+  .maintenance-section-grid,.maintenance-section-grid.production-grid { grid-template-columns:1fr; }
+  .availability-permissions { margin-left:.45rem; }
+}
+
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="maintenance-page">
+  <header class="maintenance-header">
+    <div>
+      <p class="maintenance-eyebrow">{{ 'Market' if active_module == 'market' else 'Agri' }} maintenance</p>
+      <h1>Maintenance</h1>
+    </div>
+  </header>
+
+  <div class="maintenance-layout">
+    <nav class="maintenance-nav" aria-label="Maintenance sections">
+      <button class="maintenance-nav-item active" type="button" data-section="block-seasons">
+        <i class="fas fa-layer-group"></i><span>Block Seasons</span>
+      </button>
+      <button class="maintenance-nav-item" type="button" data-section="farms">
+        <i class="fas fa-tractor"></i><span>Farms</span>
+      </button>
+      {% if active_module == 'market' %}
+      <button class="maintenance-nav-item" type="button" data-section="packhouses"><i class="fas fa-warehouse"></i><span>Packhouses</span></button>
+      <button class="maintenance-nav-item" type="button" data-section="agents"><i class="fas fa-user-tie"></i><span>Agents</span></button>
+      <button class="maintenance-nav-item" type="button" data-section="transporters"><i class="fas fa-truck"></i><span>Transporters</span></button>
+      {% else %}
+      <button class="maintenance-nav-item" type="button" data-section="spray-methods"><i class="fas fa-spray-can"></i><span>Spray Methods</span></button>
+      <button class="maintenance-nav-item" type="button" data-section="people"><i class="fas fa-users"></i><span>People</span></button>
+      {% endif %}
+    </nav>
+
+    <section class="maintenance-content">
+      <section class="maintenance-section active" id="section-block-seasons">
+        <div class="maintenance-section-heading"><h2>Block Seasons</h2></div>
+        <div id="block-seasons-content" class="maintenance-loading">Loading Block Seasons...</div>
+      </section>
+
+      <section class="maintenance-section" id="section-farms">
+        <div class="maintenance-section-heading"><h2>Farms</h2></div>
+        <div id="farms-content" class="maintenance-loading">Loading farms...</div>
+      </section>
+
+      {% if active_module == 'market' %}
+      <section class="maintenance-section" id="section-packhouses"><div class="maintenance-section-heading"><h2>Packhouses</h2></div><div id="packhouses-content"></div></section>
+      <section class="maintenance-section" id="section-agents"><div class="maintenance-section-heading"><h2>Agents</h2></div><div id="agents-content"></div></section>
+      <section class="maintenance-section" id="section-transporters"><div class="maintenance-section-heading"><h2>Transporters</h2></div><div id="transporters-content"></div></section>
+      {% else %}
+      <section class="maintenance-section" id="section-spray-methods"><div class="maintenance-section-heading"><h2>Spray Methods</h2></div><div id="spray-methods-content"></div></section>
+      <section class="maintenance-section" id="section-people"><div class="maintenance-section-heading"><h2>People</h2></div><div id="people-content"></div></section>
+      {% endif %}
+    </section>
+  </div>
+</main>
+
+<script>
+window.MaintenanceContext = {
+  activeModule: {{ active_module|tojson }},
+  canEditAgri: {{ can_edit_agri|tojson }}
+};
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('maintenance.static', filename='js/maintenance.js') }}?v={{ filemtime('maintenance', 'js/maintenance.js') }}"></script>
+{% endblock %}

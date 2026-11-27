@@ -885,7 +885,7 @@ window.addDeliveryLine = function() {
             `;
             tbody.appendChild(newRow);
 
-            fetch('/market/maintanance/get_block_seasons')
+            fetch('/maintenance/api/market/block-seasons/available')
                 .then(response => response.json())
                 .then(seasons => {
                     const select = newRow.querySelector('.block-season-select');

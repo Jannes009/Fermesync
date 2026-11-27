@@ -1,5 +1,6 @@
 ﻿from flask import render_template, request, jsonify
 from Core.auth import create_db_connection, close_db_connection
+from Core.block_season_rules import block_season_availability_sql
 from Market.routes.db_functions import agent_code_to_agent_name, get_stock_name, get_invoice_id, del_note_number_to_del_id
 
 from Market.routes import market_bp
@@ -379,11 +380,14 @@ def correct_invoice_all_prod_units():
     conn = create_db_connection()
     cursor = conn.cursor()
     try:
-        cursor.execute("""
+        availability = block_season_availability_sql("delivery", "BS")
+        cursor.execute(f"""
             SELECT BS.IdBlockSeason,
                    COALESCE(PRJ.ProjectName, CAST(BS.BSProjectId AS varchar), '-') AS BlockSeasonName
             FROM [agr].[BlockSeasons] BS
             JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+            WHERE {availability}
+              AND PRJ.ActiveProject = 1
             ORDER BY BlockSeasonName
         """)
         rows = cursor.fetchall()
@@ -498,13 +502,13 @@ def submit_produnit_change():
     cursor = conn.cursor()
     
     try:
-        cursor.execute("""
+        availability = block_season_availability_sql("delivery", "BS")
+        cursor.execute(f"""
             SELECT BS.BSProjectId
             FROM [agr].[BlockSeasons] BS
             JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
             WHERE BS.IdBlockSeason = ?
-              AND ISNULL(BS.BSIsHarvestFullySold, 0) = 0
-              AND ISNULL(BS.BSIsActive, 1) = 1
+              AND {availability}
               AND PRJ.ActiveProject = 1
         """, (new_prod_unit_id,))
         if not cursor.fetchone():

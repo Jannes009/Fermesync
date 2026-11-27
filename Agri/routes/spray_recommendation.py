@@ -1,6 +1,7 @@
 from flask import render_template, request, redirect, url_for, jsonify, abort
 from flask_login import login_required, current_user
 from Core.auth import create_db_connection
+from Core.block_season_rules import block_season_availability_sql
 from Agri.budgeting_utils import (
     budget_line_total_cost,
     budget_week_periods,
@@ -74,6 +75,7 @@ def spray_recommendation_budget_summary():
     conn = create_db_connection()
     cursor = conn.cursor()
     try:
+        spray_availability = block_season_availability_sql("spray", "BS")
         season_placeholders = ",".join("?" for _ in block_season_ids)
         group_placeholders = ",".join("?" for _ in project_groups)
         warehouse_placeholders = ",".join("?" for _ in warehouse_ids)
@@ -90,7 +92,8 @@ def spray_recommendation_budget_summary():
               AND PRJ.ActiveProject = 1
               AND PRJ.MainProjectLink IN ({group_placeholders})
               AND BS.BSWhseId IN ({warehouse_placeholders})
-              AND BS.BSIsActive = 1
+              AND BS.BSWhseId = HEA.SprayHWhseId
+              AND {spray_availability}
             """,
             [*block_season_ids, *project_groups, *warehouse_ids],
         )
@@ -435,7 +438,8 @@ def methods_for_project(block_season_id):
     conn = create_db_connection()
     cur = conn.cursor()
     try:
-        cur.execute("""
+        spray_availability = block_season_availability_sql("spray", "BS")
+        cur.execute(f"""
             SELECT DISTINCT
                 SM.IdSprayMethod,
                 SM.SprayMethodName
@@ -443,7 +447,7 @@ def methods_for_project(block_season_id):
             JOIN agr.SprayMethod SM
                 ON SM.SprayMethodFarmId = BS.BSFarmId
             WHERE BS.IdBlockSeason = ?
-              AND BS.BSIsActive = 1
+              AND {spray_availability}
             ORDER BY SM.SprayMethodName
         """, (block_season_id,))
 
@@ -579,8 +583,9 @@ def fetch_projects_for_warehouse():
     conn = create_db_connection()
     cursor = conn.cursor()
 
+    spray_availability = block_season_availability_sql("spray", "BS")
     if warehouse_id:
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT BS.IdBlockSeason, BS.BSProjectId AS ProjectLink, p.ProjectCode, BS.BSSeasonYear,
                    BS.BSCropId, BS.BSHa, c.CropThemeColor, BS.BSBlockNo, BS.BSWhseId,
                    BS.BSFarmId, BS.BSDefaultSprayMethodId, BS.BSDefaultDose,
@@ -593,7 +598,7 @@ def fetch_projects_for_warehouse():
             LEFT JOIN agr.Field FLD
                 ON FLD.IdField = BS.BSFieldId
             WHERE BS.BSWhseId = ?
-              AND BS.BSIsActive = 1
+              AND {spray_availability}
               AND p.ActiveProject = 1
               AND p.MainProjectLink IN ({','.join('?' for _ in project_groups)})
             ORDER BY p.ProjectCode, BS.BSSeasonYear DESC, BS.BSBlockNo
@@ -617,7 +622,7 @@ def fetch_projects_for_warehouse():
             LEFT JOIN agr.Field FLD
                 ON FLD.IdField = BS.BSFieldId
             WHERE BS.BSWhseId IN ({placeholders})
-              AND BS.BSIsActive = 1
+              AND {spray_availability}
               AND p.ActiveProject = 1
               AND p.MainProjectLink IN ({','.join('?' for _ in project_groups)})
             ORDER BY p.ProjectCode, BS.BSSeasonYear DESC, BS.BSBlockNo
@@ -776,13 +781,14 @@ def submit_spray_recommendation():
         season_placeholders = ",".join("?" for _ in block_season_ids)
         group_placeholders = ",".join("?" for _ in current_user.projects)
         warehouse_placeholders = ",".join("?" for _ in current_user.warehouses)
+        spray_availability = block_season_availability_sql("spray", "BS")
         cursor.execute(
             f"""
             SELECT BS.IdBlockSeason, BS.BSProjectId, BS.BSCropId, BS.BSWhseId
             FROM agr.BlockSeasons BS
             JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
             WHERE BS.IdBlockSeason IN ({season_placeholders})
-              AND BS.BSIsActive = 1
+              AND {spray_availability}
               AND PRJ.ActiveProject = 1
               AND BS.BSWhseId IN ({warehouse_placeholders})
               AND PRJ.MainProjectLink IN ({group_placeholders})
@@ -1116,25 +1122,51 @@ def create_execution():
     cur = conn.cursor()
 
     placeholders = ','.join('?' for _ in recommendation_ids)
+    project_groups = list(current_user.projects or [])
+    warehouse_ids = list(current_user.warehouses or [])
+    if not project_groups or not warehouse_ids:
+        conn.close()
+        abort(404)
+    group_placeholders = ','.join('?' for _ in project_groups)
+    warehouse_placeholders = ','.join('?' for _ in warehouse_ids)
+    spray_availability = block_season_availability_sql("spray", "BS")
     cur.execute(f"""
-        SELECT SprayHWhseId, SprayHExecutionId
-        FROM agr.SprayHeader
-        WHERE IdSprayH IN ({placeholders})
-    """, tuple(recommendation_ids))
+        SELECT HEA.IdSprayH, HEA.SprayHWhseId, HEA.SprayHExecutionId,
+               COUNT(DISTINCT SP.SprayPBlockSeasonId) AS TotalSeasons,
+               COUNT(DISTINCT CASE
+                   WHEN {spray_availability}
+                    AND PRJ.ActiveProject = 1
+                    AND PRJ.MainProjectLink IN ({group_placeholders})
+                    AND BS.BSWhseId IN ({warehouse_placeholders})
+                   THEN SP.SprayPBlockSeasonId
+               END) AS AvailableSeasons
+        FROM agr.SprayHeader HEA
+        LEFT JOIN agr.SprayProjects SP ON SP.SprayPSprayId = HEA.IdSprayH
+        LEFT JOIN agr.BlockSeasons BS ON BS.IdBlockSeason = SP.SprayPBlockSeasonId
+        LEFT JOIN cmn._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+        WHERE HEA.IdSprayH IN ({placeholders})
+        GROUP BY HEA.IdSprayH, HEA.SprayHWhseId, HEA.SprayHExecutionId
+    """, tuple(project_groups) + tuple(warehouse_ids) + tuple(recommendation_ids))
     rows = cur.fetchall()
 
     if len(rows) != len(recommendation_ids):
         conn.close()
         return jsonify({"success": False, "message": "One or more selected recommendations do not exist"}), 400
+    if any(row.TotalSeasons == 0 or row.AvailableSeasons != row.TotalSeasons for row in rows):
+        conn.close()
+        return jsonify({"success": False, "message": "One or more recommendations are no longer available for spray instructions."}), 400
+    if any(row.SprayHWhseId not in warehouse_ids for row in rows):
+        conn.close()
+        abort(404)
 
-    warehouse_ids = [row.SprayHWhseId for row in rows]
+    recommendation_warehouse_ids = [row.SprayHWhseId for row in rows]
     existing_execution = [row.SprayHExecutionId for row in rows if row.SprayHExecutionId is not None]
 
     if existing_execution:
         conn.close()
         return jsonify({"success": False, "message": "One or more selected recommendations are already assigned to an execution"}), 400
 
-    if len(set(warehouse_ids)) > 1:
+    if len(set(recommendation_warehouse_ids)) > 1:
         conn.close()
         return jsonify({"success": False, "message": "Selected recommendations must all come from the same warehouse"}), 400
 

@@ -1,10 +1,6 @@
-﻿from flask import jsonify, request, render_template
+from flask import jsonify, request, render_template, redirect
 from flask_login import login_required
 from Core.auth import create_db_connection, close_db_connection
-from Market.routes.db_functions import (
-    get_production_unit_codes, get_market_codes,
-    get_transporter_codes, get_block_season_options
-)
 from pyodbc import IntegrityError
 from Market.routes.db_functions import get_products
 import pyodbc as odbc
@@ -75,10 +71,12 @@ def fetch_data(cursor):
     return result
 
 @market_bp.route('/maintanance/create-product', methods=['GET'])
+@login_required
 def render_create_product():
     return render_template('Maintanance/create_product.html')  # Ensure the path to your HTML is correct
 
 @market_bp.route('/maintanance/fetch-product-data', methods=['GET'])
+@login_required
 def fetch_product_data():
     conn = create_db_connection()
     cursor = conn.cursor()
@@ -86,6 +84,7 @@ def fetch_product_data():
     return jsonify(result)
 
 @market_bp.route('/maintanance/create-product', methods=['POST'])
+@login_required
 def create_product():
     # Connect to SQL Server
     conn = create_db_connection()
@@ -152,6 +151,7 @@ def create_product():
 
 
 @market_bp.route('/maintanance/add-item', methods=['POST'])
+@login_required
 def add_item():
     try:
         data = request.get_json()
@@ -214,114 +214,7 @@ def update_tax_rate():
 @market_bp.route('/maintanance/', methods=['GET'])
 @login_required
 def maintanance_page():
-    return render_template('Maintanance/maintanance.html')
+    return redirect('/maintenance/market')
 
-@market_bp.route('/maintanance/get_agents_full', methods=['GET'])
-@login_required
-def get_agents_full():
-    conn = create_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-        SELECT 
-            DCLink, Account, Name, GroupCode, MarketComm, AgentComm, 
-            DiscountPercent 
-        FROM [mkt]._uvMarketAgent
-    """)
-    agents = cursor.fetchall()
-    close_db_connection(cursor, conn)
-    result = [
-        {
-            "DCLink": row[0],
-            "Account": row[1],
-            "Name": row[2],
-            "GroupCode": row[3],
-            "MarketComm": row[4],
-            "AgentComm": row[5],
-            "DiscountPercent": row[6]
-        }
-        for row in agents
-    ]
-    return jsonify(result)
-
-@market_bp.route('/maintanance/get_production_units', methods=['GET'])
-@login_required
-def get_production_units():
-    conn = create_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-    SELECT ProjectLink, [ProjectCode] + '-' + [ProjectName] AS display_name
-    FROM [mkt].[_uvMarketProdUnit]
-    ORDER BY display_name
-    """)
-    units = cursor.fetchall()
-    close_db_connection(cursor, conn)
-    result = [
-        {"Code": row.ProjectLink, "Name": row.display_name} for row in units
-    ]
-    return jsonify(result)
-
-
-@market_bp.route('/maintanance/get_block_seasons', methods=['GET'])
-@login_required
-def get_block_seasons():
-    conn = create_db_connection()
-    cursor = conn.cursor()
-    try:
-        return jsonify(get_block_season_options(cursor))
-    finally:
-        close_db_connection(cursor, conn)
-
-@market_bp.route('/maintanance/get_packhouses', methods=['GET'])
-@login_required
-def get_packhouses():
-    conn = create_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-    SELECT WhseLink, [MarketCode] + '-' + [MarketName] AS display_name FROM [mkt].[_uvMarkets]
-    ORDER BY display_name
-    """)
-    packhouses = cursor.fetchall()
-    close_db_connection(cursor, conn)
-    result = [
-        {"Code": row.WhseLink, "Name": row.display_name} for row in packhouses
-    ]
-    return jsonify(result)
-
-@market_bp.route('/maintanance/get_transporters', methods=['GET'])
-@login_required
-def get_transporters():
-    conn = create_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-                   SELECT [TransporterAccount], [TransporterName], GroupCode
-                   FROM [mkt]._uvMarketTransporter
-                    ORDER BY [TransporterName]
-                   """)
-    transporters = cursor.fetchall()
-    close_db_connection(cursor, conn)
-    result = [
-        {"Code": row[0], "Name": row[1], "Group": row[2]} for row in transporters
-    ]
-    return jsonify(result)
-
-@market_bp.route('/maintanance/update_agent', methods=['POST'])
-@login_required
-def update_agent_maintenance():
-    data = request.get_json()
-    dclink = data.get('DCLink')
-    agent_comm = data.get('AgentComm')
-    market_comm = data.get('MarketComm')
-    discount = data.get('DiscountPercent')
-    try:
-        conn = create_db_connection()
-        cursor = conn.cursor()
-        cursor.execute("EXEC mkt.SIGUpdateClient @DCLink = ?, @AgentComm = ?, @MarketComm = ?, @DiscountPercent = ?", (dclink, agent_comm, market_comm, discount))
-        conn.commit()
-        close_db_connection(cursor, conn)
-        return jsonify(success=True, message="Agent updated successfully")
-    except Exception as e:
-        if 'conn' in locals():
-            close_db_connection(cursor, conn)
-        return jsonify(success=False, error=str(e)), 500
 
 

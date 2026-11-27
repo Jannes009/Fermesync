@@ -37,6 +37,7 @@ def create_app():
     from Agri.routes import agri_bp
     from Core.notifications import notifications_bp
     from Reports.routes import report_bp
+    from Maintenance import maintenance_bp
 
     app.register_blueprint(market_bp, url_prefix='/market')
     app.register_blueprint(inventory_bp, url_prefix='/inventory')
@@ -45,6 +46,7 @@ def create_app():
     app.register_blueprint(admin_bp)
     app.register_blueprint(notifications_bp)
     app.register_blueprint(account_bp)
+    app.register_blueprint(maintenance_bp, url_prefix='/maintenance')
 
     # -----------------------------
     # ROUTES

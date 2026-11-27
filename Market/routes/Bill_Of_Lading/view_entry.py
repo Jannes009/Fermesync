@@ -1,5 +1,6 @@
 ﻿from flask import Blueprint, render_template, request, jsonify
 from Core.auth import create_db_connection
+from Core.block_season_rules import block_season_availability_sql
 from datetime import datetime
 from Market.routes.db_functions import get_stock_id, get_products,  get_agent_codes, get_transporter_codes, get_market_codes, production_unit_name_to_production_unit_id, get_destinations, get_production_unit_codes, get_block_season_options
 from Market.routes import market_bp
@@ -407,12 +408,22 @@ def save_productuction_unit():
             current_line = cursor.fetchone()
             if not current_line:
                 return jsonify({'error': 'Delivery note line not found'}), 404
-            cursor.execute("""
-                SELECT BS.BSProjectId
-                FROM [agr].[BlockSeasons] BS
-                JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
-                WHERE BS.IdBlockSeason = ?
-            """, (block_season_id,))
+            if str(current_line[0]) == str(block_season_id):
+                cursor.execute("""
+                    SELECT BS.BSProjectId
+                    FROM [agr].[BlockSeasons] BS
+                    WHERE BS.IdBlockSeason = ?
+                """, (block_season_id,))
+            else:
+                availability = block_season_availability_sql("delivery", "BS")
+                cursor.execute(f"""
+                    SELECT BS.BSProjectId
+                    FROM [agr].[BlockSeasons] BS
+                    JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
+                    WHERE BS.IdBlockSeason = ?
+                      AND {availability}
+                      AND PRJ.ActiveProject = 1
+                """, (block_season_id,))
             new_season = cursor.fetchone()
             if not new_season:
                 return jsonify({'error': 'Invalid, closed, fully sold or inactive BlockSeason'}), 400
@@ -433,13 +444,13 @@ def save_productuction_unit():
             SET DelLineBlockSeasonId = ?
             WHERE DelLineIndex = ?
         """
-        cursor.execute("""
+        availability = block_season_availability_sql("delivery", "BS")
+        cursor.execute(f"""
             SELECT BS.BSProjectId
             FROM [agr].[BlockSeasons] BS
             JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
             WHERE BS.IdBlockSeason = ?
-              AND ISNULL(BS.BSIsHarvestFullySold, 0) = 0
-              AND ISNULL(BS.BSIsActive, 1) = 1
+              AND {availability}
               AND PRJ.ActiveProject = 1
         """, (block_season_id,))
         new_season = cursor.fetchone()
@@ -749,13 +760,13 @@ def update_line_quantities():
                 return jsonify({'success': False, 'message': 'Delivery note not found'}), 404
             header_id = header_row[0]
             block_season_id = new_line_info.get('block_season_id')
-            cursor.execute("""
+            availability = block_season_availability_sql("delivery", "BS")
+            cursor.execute(f"""
                 SELECT BS.BSProjectId
                 FROM [agr].[BlockSeasons] BS
                 JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
                 WHERE BS.IdBlockSeason = ?
-                  AND ISNULL(BS.BSIsHarvestFullySold, 0) = 0
-                  AND ISNULL(BS.BSIsActive, 1) = 1
+                  AND {availability}
                   AND PRJ.ActiveProject = 1
             """, (block_season_id,))
             season = cursor.fetchone()

@@ -28,7 +28,6 @@
                 </ul>
             </li>
             <li><a href="/market/bill_of_materials" class="taskbar-link" id="bill-of-materials-link"><i class="fas fa-list-check" aria-hidden="true"></i> Bill Of Material</a></li>
-            <li><a href="/market/maintanance" class="taskbar-link" id="maintanance-link"><i class="fas fa-gear" aria-hidden="true"></i> Maintenance</a></li>
             <li><a href="/market/delivery-note-report" class="taskbar-link" id="report-link"><i class="fas fa-chart-column" aria-hidden="true"></i> Reports</a></li>
             {% if current_user.has_feature("INVENTORY") or can_view_reports %}
             <li class="module-sidebar-divider" aria-hidden="true"></li>
@@ -53,6 +52,9 @@
             <div class="dropdown" role="menu" aria-label="Account menu">
                 <span class="account-menu-heading">Account</span>
                 <a href="{{ url_for('account.view_account') }}" role="menuitem"><i class="fas fa-user-gear" aria-hidden="true"></i> Account settings</a>
+                {% if current_user.has_feature("MARKET") %}
+                <a href="{{ url_for('maintenance.maintenance_page', module='market') }}" role="menuitem"><i class="fas fa-screwdriver-wrench" aria-hidden="true"></i> Market Maintenance</a>
+                {% endif %}
                 <a href="{{ url_for('logout') }}" role="menuitem"><i class="fas fa-right-from-bracket" aria-hidden="true"></i> Log out</a>
             </div>
         </div>
@@ -120,14 +122,6 @@
                 </a>
             </li>
             <li class="mobile-nav-item">
-                <a href="/market/maintanance" class="mobile-nav-link">
-                    <div class="mobile-nav-content">
-                        <span class="mobile-nav-icon">⚙️</span>
-                        <span>Maintenance</span>
-                    </div>
-                </a>
-            </li>
-            <li class="mobile-nav-item">
                 <a href="/market/delivery-note-report" class="mobile-nav-link">
                     <div class="mobile-nav-content">
                         <span class="mobile-nav-icon">📊</span>
@@ -137,6 +131,9 @@
             </li>
         </ul>
         <div class="mobile-nav-footer">
+            {% if current_user.has_feature("MARKET") %}
+            <a href="{{ url_for('maintenance.maintenance_page', module='market') }}" class="mobile-nav-footer-link">Maintenance</a>
+            {% endif %}
             <a href="{{ url_for('account.view_account') }}" class="mobile-nav-footer-link">View Account</a>
             <a href="{{ url_for('logout') }}" class="mobile-nav-footer-link">Logout</a>
         </div>

@@ -1,4 +1,7 @@
-﻿def get_header_by_id(entry_id, cursor):
+﻿from Core.block_season_rules import block_season_availability_sql
+
+
+def get_header_by_id(entry_id, cursor):
     # Fetch the entry data from [mkt].the header table
     cursor.execute("SELECT * FROM [mkt].[ZZDeliveryNoteHeader] WHERE [DelIndex] = ?", (entry_id,))
     entry = cursor.fetchone()
@@ -64,8 +67,16 @@ def get_production_unit_codes(cursor):
     return [dict(zip(columns, row)) for row in rows]
 
 
-def get_block_season_options(cursor):
-    cursor.execute("""
+def get_block_season_options(cursor, project_ids=None):
+    project_filter = ""
+    params = []
+    if project_ids is not None:
+        if not project_ids:
+            return []
+        project_filter = f"AND PRJ.MainProjectLink IN ({','.join('?' for _ in project_ids)})"
+        params.extend(project_ids)
+    availability = block_season_availability_sql("delivery", "BS")
+    cursor.execute(f"""
         SELECT
             BS.IdBlockSeason,
             BS.BSProjectId,
@@ -79,16 +90,16 @@ def get_block_season_options(cursor):
             C.CropDescription,
             V.VarietyCode,
             BS.BSIsActive,
-            BS.BSIsHarvestFullySold
+            BS.BSAllowDeliveryNotes
         FROM [agr].[BlockSeasons] BS
         JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
         LEFT JOIN [agr].[Crop] C ON C.IdCrop = BS.BSCropId
         LEFT JOIN [agr].[Variety] V ON V.IdVariety = BS.BSVarietyId
-        WHERE ISNULL(BS.BSIsHarvestFullySold, 0) = 0
-          AND ISNULL(BS.BSIsActive, 1) = 1
+        WHERE {availability}
           AND PRJ.ActiveProject = 1
+          {project_filter}
         ORDER BY BS.BSSeasonYear DESC, PRJ.ProjectName, BS.BSBlockNo
-    """)
+    """, tuple(params))
     rows = cursor.fetchall()
     columns = [column[0] for column in cursor.description]
     options = [dict(zip(columns, row)) for row in rows]
@@ -106,16 +117,24 @@ def get_block_season_options(cursor):
     return options
 
 
-def get_block_season_project(cursor, block_season_id):
-    cursor.execute("""
+def get_block_season_project(cursor, block_season_id, project_ids=None):
+    project_filter = ""
+    params = [block_season_id]
+    if project_ids is not None:
+        if not project_ids:
+            return None
+        project_filter = f"AND PRJ.MainProjectLink IN ({','.join('?' for _ in project_ids)})"
+        params.extend(project_ids)
+    availability = block_season_availability_sql("delivery", "BS")
+    cursor.execute(f"""
         SELECT BS.IdBlockSeason, BS.BSProjectId
         FROM [agr].[BlockSeasons] BS
         JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
         WHERE BS.IdBlockSeason = ?
-          AND ISNULL(BS.BSIsHarvestFullySold, 0) = 0
-          AND ISNULL(BS.BSIsActive, 1) = 1
+          AND {availability}
           AND PRJ.ActiveProject = 1
-    """, (block_season_id,))
+          {project_filter}
+    """, tuple(params))
     return cursor.fetchone()
 
 

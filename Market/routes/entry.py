@@ -16,7 +16,7 @@ def fetch_dropdown_options(cursor):
         'agent_codes': get_agent_codes(cursor),
         'transporter_codes': get_transporter_codes(cursor),
         'production_unit_codes': get_production_unit_codes(cursor),
-        'block_season_options': get_block_season_options(cursor),
+        'block_season_options': get_block_season_options(cursor, list(current_user.projects or [])),
         'destinations': get_destinations(cursor),
         'market_codes': get_market_codes(cursor),
         'product_options': get_products(cursor)
@@ -51,9 +51,9 @@ def store_header(cursor, form_data):
     block_season_id = form_data.get('ZZProductionUnitCode')
     project_id = None
     if block_season_id:
-        block_season = get_block_season_project(cursor, int(block_season_id))
+        block_season = get_block_season_project(cursor, int(block_season_id), list(current_user.projects or []))
         if not block_season:
-            raise ValueError("The selected BlockSeason is closed, fully sold or inactive.")
+            raise ValueError("The selected BlockSeason is unavailable for delivery notes.")
         project_id = block_season[1]
 
     values = (
@@ -79,9 +79,9 @@ def store_lines(cursor, header_id, line_data, linesId=None):
     for product, quantity, price, block_season_id in zip(
         line_data['products'], line_data['quantities'], line_data['prices'], line_data['block_season']):
         total_quantity += float(quantity)
-        block_season = get_block_season_project(cursor, int(block_season_id))
+        block_season = get_block_season_project(cursor, int(block_season_id), list(current_user.projects or []))
         if not block_season:
-            raise ValueError("A selected BlockSeason is closed, fully sold or inactive.")
+            raise ValueError("A selected BlockSeason is unavailable for delivery notes.")
         project_id = block_season[1]
         if linesId == None or len(linesId) <= count:
             cursor.execute("""
