@@ -92,7 +92,6 @@ def spray_recommendation_budget_summary():
               AND PRJ.ActiveProject = 1
               AND PRJ.MainProjectLink IN ({group_placeholders})
               AND BS.BSWhseId IN ({warehouse_placeholders})
-              AND BS.BSWhseId = HEA.SprayHWhseId
               AND {spray_availability}
             """,
             [*block_season_ids, *project_groups, *warehouse_ids],

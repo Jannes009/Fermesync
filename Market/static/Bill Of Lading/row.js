@@ -396,11 +396,11 @@ function addCleanLine() {
     });
     
     // Populate production unit dropdown
-    const selectedUnitCode = parseInt($('select[name="ZZProductionUnitCode"]').val());
+    const selectedBlockSeasonId = $('select[name="ZZProductionUnitCode"]').val();
     const unitDropdown = newRow.find("select.production-unit-select");
     unitOptions.forEach(u => {
         const option = new Option(u.display_name, u.IdBlockSeason);
-        if (u.ProjectLink === selectedUnitCode) {
+        if (String(u.IdBlockSeason) === String(selectedBlockSeasonId)) {
             option.selected = true;
         }
         unitDropdown.append(option);

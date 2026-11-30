@@ -1646,7 +1646,10 @@ async function populateSprayProductsFromBudget() {
         }
     }
 
-    if (document.querySelectorAll('.product-card').length) {
+    const hasSelectedProducts = Array.from(
+        document.querySelectorAll('.product-card .product-select')
+    ).some(select => Boolean(select.value));
+    if (hasSelectedProducts) {
         const confirmation = await Swal.fire({
             icon: 'question',
             title: 'Replace current products?',
