@@ -145,9 +145,9 @@ def block_season_create_api(module):
     _require_module(module)
     _require_agri_edit()
     data = request.get_json(silent=True) or {}
-    required = ("project_id", "season_year", "farm_id", "field_id", "warehouse_id", "crop_id", "variety_id", "block_no", "ha", "plant_date")
+    required = ("project_id", "season_year", "farm_id", "field_id", "warehouse_id", "crop_id", "variety_id", "block_no", "ha")
     if any(data.get(key) in (None, "") for key in required):
-        return jsonify({"success": False, "message": "Project, season, farm, field, warehouse, crop, variety, block, hectares and planting date are required."}), 400
+        return jsonify({"success": False, "message": "Project, season, farm, field, warehouse, crop, variety, block and hectares are required."}), 400
     if not _valid_block_season_flags(data, require_all=False):
         return jsonify({"success": False, "message": "BlockSeason status flags must be boolean values."}), 400
     project_ids = list(current_user.projects or [])
@@ -176,9 +176,9 @@ def block_season_update_api(module, block_season_id):
     _require_module(module)
     _require_agri_edit()
     data = request.get_json(silent=True) or {}
-    required = ("project_id", "season_year", "farm_id", "field_id", "warehouse_id", "crop_id", "variety_id", "block_no", "ha", "plant_date")
+    required = ("project_id", "season_year", "farm_id", "field_id", "warehouse_id", "crop_id", "variety_id", "block_no", "ha")
     if any(data.get(key) in (None, "") for key in required):
-        return jsonify({"success": False, "message": "Project, season, farm, field, warehouse, crop, variety, block, hectares and planting date are required."}), 400
+        return jsonify({"success": False, "message": "Project, season, farm, field, warehouse, crop, variety, block and hectares are required."}), 400
     if not _valid_block_season_flags(data, require_all=True):
         return jsonify({"success": False, "message": "BlockSeason status flags must be provided as boolean values."}), 400
     project_ids = list(current_user.projects or [])

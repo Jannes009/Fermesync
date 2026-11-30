@@ -72,7 +72,7 @@
       </li>
       {% endif %}
       {% endif %}
-      {% if "BUDGET_VIEW" in current_user.permissions or "BUDGET_CREATE" in current_user.permissions or "BUDGET_TEMPLATE_MANAGE" in current_user.permissions %}
+      {% if "BUDGET_VIEW" in current_user.permissions or "BUDGET_MANAGE" in current_user.permissions or "BUDGET_TEMPLATE_MANAGE" in current_user.permissions %}
       <li><a href="/agri/budgets" class="taskbar-link"><i class="fas fa-chart-pie" aria-hidden="true"></i> Budgets</a></li>
       {% endif %}
       {% if "WHSE_QTYS" in current_user.permissions %}
@@ -305,7 +305,7 @@
         {% endif %}
       </li>
       {% endif %}
-      {% if "AGR_MAIN" in current_user.permissions or "BUDGET_VIEW" in current_user.permissions or "BUDGET_CREATE" in current_user.permissions or "BUDGET_TEMPLATE_MANAGE" in current_user.permissions %}
+      {% if "AGR_MAIN" in current_user.permissions or "BUDGET_VIEW" in current_user.permissions or "BUDGET_MANAGE" in current_user.permissions or "BUDGET_TEMPLATE_MANAGE" in current_user.permissions %}
       <li class="mobile-nav-item">
         <a href="/agri/budgets" class="mobile-nav-link">
           <div class="mobile-nav-content">

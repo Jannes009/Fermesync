@@ -123,7 +123,7 @@ def budget_templates():
 @agri_bp.route("/budget-template/create", methods=["GET", "POST"])
 @login_required
 def create_budget_template():
-    if not _has_budget_permission("BUDGET_CREATE", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         abort(403)
 
     payload = request.get_json(silent=True) if request.is_json else None
@@ -195,7 +195,7 @@ def create_budget_template():
 @agri_bp.route("/budget-template/<int:template_id>", methods=["GET"])
 @login_required
 def edit_budget_template(template_id):
-    if not _has_budget_permission("BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         abort(403)
 
     conn = create_db_connection()
@@ -232,7 +232,7 @@ def edit_budget_template(template_id):
 @agri_bp.route("/budget-template/stocks/<int:crop_id>")
 @login_required
 def budget_template_stocks(crop_id):
-    if not _has_budget_permission("BUDGET_CREATE", "BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         abort(403)
 
     conn = create_db_connection()
@@ -245,7 +245,7 @@ def budget_template_stocks(crop_id):
 @agri_bp.route("/budget-template/<int:template_id>/save", methods=["POST"])
 @login_required
 def save_budget_template(template_id):
-    if not _has_budget_permission("BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         return jsonify({"success": False, "message": "Permission denied"}), 403
 
     payload = request.get_json(silent=True) or {}
@@ -283,7 +283,7 @@ def save_budget_template(template_id):
 @agri_bp.route("/budget-template/<int:template_id>/duplicate", methods=["POST"])
 @login_required
 def duplicate_budget_template(template_id):
-    if not _has_budget_permission("BUDGET_CREATE", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         return jsonify({"success": False, "message": "Permission denied"}), 403
 
     conn = create_db_connection()
@@ -339,7 +339,7 @@ def duplicate_budget_template(template_id):
 @agri_bp.route("/budget-template/<int:template_id>/toggle-status", methods=["POST"])
 @login_required
 def toggle_budget_template_status(template_id):
-    if not _has_budget_permission("BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         return jsonify({"success": False, "message": "Permission denied"}), 403
 
     conn = create_db_connection()
@@ -364,7 +364,7 @@ def toggle_budget_template_status(template_id):
 @agri_bp.route("/budget-template/<int:template_id>/delete", methods=["POST"])
 @login_required
 def delete_budget_template(template_id):
-    if not _has_budget_permission("BUDGET_DELETE", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         return jsonify({"success": False, "message": "Permission denied"}), 403
 
     conn = create_db_connection()

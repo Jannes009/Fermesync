@@ -17,7 +17,7 @@ from .budgeting_common import _format_date, _has_budget_permission
 @agri_bp.route("/project-budget/<int:budget_id>/performance")
 @login_required
 def project_budget_performance(budget_id):
-    if not _has_budget_permission("BUDGET_VIEW", "BUDGET_CREATE", "BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_VIEW", "BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         abort(403)
 
     project_groups = list(current_user.projects or [])

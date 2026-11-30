@@ -77,7 +77,7 @@ def _parse_relational_week(value):
 @login_required
 def budgets_overview():
     can_view_templates = _has_budget_permission("BUDGET_VIEW", "BUDGET_TEMPLATE_MANAGE")
-    can_view_projects = _has_budget_permission("BUDGET_VIEW", "BUDGET_CREATE", "BUDGET_TEMPLATE_MANAGE")
+    can_view_projects = _has_budget_permission("BUDGET_VIEW", "BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE")
     if not can_view_templates and not can_view_projects:
         abort(403)
 
@@ -181,10 +181,10 @@ def budgets_overview():
         templates=templates,
         budgets=budgets,
         active_tab=active_tab,
-        can_create_template=bool(permissions.intersection({"AGR_MAIN", "BUDGET_CREATE", "BUDGET_TEMPLATE_MANAGE"})),
-        can_edit_template=bool(permissions.intersection({"AGR_MAIN", "BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"})),
-        can_create_budget=bool(permissions.intersection({"AGR_MAIN", "BUDGET_CREATE", "BUDGET_TEMPLATE_MANAGE"})),
-        can_edit_budget=bool(permissions.intersection({"AGR_MAIN", "BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"})),
+        can_create_template=bool(permissions.intersection({"AGR_MAIN", "BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"})),
+        can_edit_template=bool(permissions.intersection({"AGR_MAIN", "BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"})),
+        can_create_budget=bool(permissions.intersection({"AGR_MAIN", "BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"})),
+        can_edit_budget=bool(permissions.intersection({"AGR_MAIN", "BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"})),
         can_view_templates=can_view_templates,
         can_view_projects=can_view_projects,
     )
@@ -199,7 +199,7 @@ def project_budgets():
 @agri_bp.route("/project-budget/create/<int:block_season_id>", methods=["GET", "POST"])
 @login_required
 def create_project_budget(block_season_id):
-    if not _has_budget_permission("BUDGET_CREATE", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         abort(403)
 
     projects = list(current_user.projects or [])
@@ -281,7 +281,7 @@ def create_project_budget(block_season_id):
 @agri_bp.route("/project-budget/<int:budget_id>", methods=["GET"])
 @login_required
 def edit_project_budget(budget_id):
-    if not _has_budget_permission("BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         abort(403)
 
     conn = create_db_connection()
@@ -384,7 +384,7 @@ def edit_project_budget(budget_id):
 @agri_bp.route("/project-budget/<int:budget_id>/save", methods=["POST"])
 @login_required
 def save_project_budget(budget_id):
-    if not _has_budget_permission("BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         return jsonify({"success": False, "message": "Permission denied"}), 403
 
     payload = request.get_json(silent=True)
@@ -570,7 +570,7 @@ def save_project_budget(budget_id):
 @agri_bp.route("/project-budget/<int:budget_id>/delete", methods=["POST"])
 @login_required
 def delete_project_budget(budget_id):
-    if not _has_budget_permission("BUDGET_DELETE", "BUDGET_TEMPLATE_MANAGE"):
+    if not _has_budget_permission("BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"):
         return jsonify({"success": False, "message": "Permission denied"}), 403
 
     conn = create_db_connection()

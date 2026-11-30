@@ -87,7 +87,7 @@ def store_lines(cursor, header_id, line_data, linesId=None):
             cursor.execute("""
                 INSERT INTO [mkt].ZZDeliveryNoteLines 
                 (DelHeaderId, DelLineStockId, DelLineQuantityBags, DelLinePriceEstimate, DelLineBlockSeasonId)
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?)
             """, (header_id, product, quantity, price, block_season_id))
         else:
             

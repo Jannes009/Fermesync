@@ -165,8 +165,14 @@
       }
     });
   }
-  function optionsMarkup(options, id, selected) {
-    return (options || []).map(option => `<option value="${escapeHtml(option.id)}" ${String(option.id) === String(selected) ? 'selected' : ''}>${escapeHtml(option.name || option.code || '')}</option>`).join('');
+  function optionsMarkup(options, id, selected, placeholder) {
+    const items = options || [];
+    const selectedValue = selected == null ? '' : String(selected);
+    const hasSelection = selectedValue !== '' && items.some(option => String(option[id]) === selectedValue);
+    const placeholderOption = placeholder
+      ? `<option value="" ${hasSelection ? '' : 'selected'} disabled>${escapeHtml(placeholder)}</option>`
+      : '';
+    return placeholderOption + items.map(option => `<option value="${escapeHtml(option[id])}" ${hasSelection && String(option[id]) === selectedValue ? 'selected' : ''}>${escapeHtml(option.name || option.code || '')}</option>`).join('');
   }
 
   function safeColour(value, fallback) {
@@ -206,23 +212,23 @@
           <div class="maintenance-form-sections">
             <section class="maintenance-form-section identification" data-block-identification>
               <h3>Block Identification</h3>
-              <p class="block-season-identity-lock" data-identification-lock hidden role="status">This Block Season is used by a Spray instruction or Delivery note. Block Identification cannot be changed or deleted.</p>
+              <p class="block-season-identity-lock" data-identification-lock hidden role="status">This Block Season is in use. Existing identification values are locked; blank fields can be completed.</p>
               <div class="maintenance-section-grid">
-                <label>Evolution project<select name="project_id" required>${optionsMarkup(optionData.projects, 'id', season?.BSProjectId)}</select></label>
-                <label>Season year<input name="season_year" type="number" min="1900" max="2200" value="${escapeHtml(season?.BSSeasonYear || new Date().getFullYear())}" required></label>
-                <label>Farm<select name="farm_id" required>${optionsMarkup(optionData.farms, 'id', season?.BSFarmId)}</select></label>
-                <label>Field / block allocation<select name="field_id" required>${optionsMarkup(optionData.fields, 'id', season?.BSFieldId)}</select></label>
-                <label>Block number<input name="block_no" value="${escapeHtml(season?.BSBlockNo || '')}" required></label>
-                <label>Warehouse<select name="warehouse_id" required>${optionsMarkup(optionData.warehouses, 'id', season?.BSWhseId)}</select></label>
-                <label>Crop<select name="crop_id" required>${optionsMarkup(optionData.crops.map(c => ({id:c.id,name:c.code || c.name})), 'id', season?.BSCropId)}</select></label>
-                <label>Variety<select name="variety_id" required>${optionsMarkup(optionData.varieties, 'id', season?.BSVarietyId)}</select></label>
+                <label>Evolution project<select name="project_id" required>${optionsMarkup(optionData.projects, 'id', season?.BSProjectId, 'Select a project')}</select></label>
+                <label>Season year<input name="season_year" type="number" min="1900" max="2200" value="${escapeHtml(season ? season.BSSeasonYear ?? '' : new Date().getFullYear())}" required></label>
+                <label>Farm<select name="farm_id" required>${optionsMarkup(optionData.farms, 'id', season?.BSFarmId, 'Select a farm')}</select></label>
+                <label>Field / block allocation<select name="field_id" required>${optionsMarkup(optionData.fields, 'id', season?.BSFieldId, 'Select a field / block')}</select></label>
+                <label>Block number<input name="block_no" value="${escapeHtml(season?.BSBlockNo ?? '')}" required></label>
+                <label>Warehouse<select name="warehouse_id" required>${optionsMarkup(optionData.warehouses, 'id', season?.BSWhseId, 'Select a warehouse')}</select></label>
+                <label>Crop<select name="crop_id" required>${optionsMarkup(optionData.crops.map(c => ({id:c.id,name:c.code || c.name})), 'id', season?.BSCropId, 'Select a crop')}</select></label>
+                <label>Variety<select name="variety_id" required>${optionsMarkup(optionData.varieties, 'id', season?.BSVarietyId, 'Select a variety')}</select></label>
               </div>
             </section>
             <section class="maintenance-form-section production">
               <h3>Production Details</h3>
               <div class="maintenance-section-grid production-grid">
                 <label>Hectares<input name="ha" type="number" min="0.01" step="0.01" value="${escapeHtml(season?.BSHa ?? '')}" required></label>
-                <label>Planting date<input name="plant_date" type="date" value="${escapeHtml(season?.BSPlantDate ? String(season.BSPlantDate).slice(0,10) : '')}" required></label>
+                <label>Planting date<input name="plant_date" type="date" value="${escapeHtml(season?.BSPlantDate ? String(season.BSPlantDate).slice(0,10) : '')}"></label>
                 <label>Harvest date<input name="harvest_date" type="date" value="${escapeHtml(season?.BSHarvestDate ? String(season.BSHarvestDate).slice(0,10) : '')}"></label>
                 <label>80% petal fall<input name="petal_fall_date" type="date" value="${escapeHtml(season?.BS80PercPetalFallDate ? String(season.BS80PercPetalFallDate).slice(0,10) : '')}"></label>
               </div>
@@ -265,7 +271,20 @@
     const spraySelect = form.querySelector('[name="default_spray_method_id"]');
     const identityLocked = Boolean(season?.BSHasOperationalRecords);
     const identificationSection = form.querySelector('[data-block-identification]');
-    identificationSection.querySelectorAll('input, select').forEach(input => { input.disabled = identityLocked; });
+    const existingIdentity = {
+      project_id:season?.BSProjectId,
+      season_year:season?.BSSeasonYear,
+      farm_id:season?.BSFarmId,
+      field_id:season?.BSFieldId,
+      block_no:season?.BSBlockNo,
+      warehouse_id:season?.BSWhseId,
+      crop_id:season?.BSCropId,
+      variety_id:season?.BSVarietyId
+    };
+    identificationSection.querySelectorAll('input, select').forEach(input => {
+      const value = existingIdentity[input.name];
+      input.disabled = identityLocked && value !== null && value !== undefined && String(value).trim() !== '';
+    });
     identificationSection.querySelector('[data-identification-lock]').hidden = !identityLocked;
     const activeInput = form.querySelector('[name="is_active"]');
     const permissionInputs = [
@@ -299,21 +318,14 @@
       if (submit.disabled) return;
       const data = Object.fromEntries(new FormData(form).entries());
       if (identityLocked) {
-        Object.assign(data, {
-          project_id:season.BSProjectId,
-          season_year:season.BSSeasonYear,
-          farm_id:season.BSFarmId,
-          field_id:season.BSFieldId,
-          warehouse_id:season.BSWhseId,
-          crop_id:season.BSCropId,
-          variety_id:season.BSVarietyId,
-          block_no:season.BSBlockNo
+        Object.entries(existingIdentity).forEach(([key, value]) => {
+          if (value !== null && value !== undefined && String(value).trim() !== '') data[key] = value;
         });
       }
       data.is_active = activeInput.checked;
       data.allow_spray_instructions = permissionInputs[0].checked;
       data.allow_delivery_notes = permissionInputs[1].checked;
-      for (const key of ['project_id','season_year','farm_id','field_id','warehouse_id','crop_id','variety_id','ha','default_spray_method_id','default_dose','default_water_per_ha','default_water_per_tank','harvest_date','petal_fall_date']) {
+      for (const key of ['project_id','season_year','farm_id','field_id','warehouse_id','crop_id','variety_id','ha','plant_date','default_spray_method_id','default_dose','default_water_per_ha','default_water_per_tank','harvest_date','petal_fall_date']) {
         if (data[key] === '') delete data[key];
       }
       const originalLabel = submit.textContent;
@@ -447,7 +459,7 @@
           <span class="block-season-permission ${sprayAvailable ? '' : 'unavailable'}"><i class="fas ${sprayAvailable ? 'fa-check' : 'fa-minus'}" aria-hidden="true"></i>${escapeHtml(sprayText)}</span>
           <span class="block-season-permission ${deliveryAvailable ? '' : 'unavailable'}"><i class="fas ${deliveryAvailable ? 'fa-check' : 'fa-minus'}" aria-hidden="true"></i>${escapeHtml(deliveryText)}</span>
         </div>
-        ${context.canEditAgri ? `<div class="block-season-card-actions"><button type="button" class="maintenance-btn" data-edit-block-season><i class="fas fa-edit"></i> Edit</button>${row.BSHasOperationalRecords ? '<span class="block-season-lock-note">In use · identification locked</span>' : '<button type="button" class="maintenance-btn danger" data-delete-block-season>Delete</button>'}</div>` : ''}
+        ${context.canEditAgri ? `<div class="block-season-card-actions"><button type="button" class="maintenance-btn" data-edit-block-season><i class="fas fa-edit"></i> Edit</button>${row.BSHasOperationalRecords ? '<span class="block-season-lock-note">In use · populated values locked</span>' : '<button type="button" class="maintenance-btn danger" data-delete-block-season>Delete</button>'}</div>` : ''}
       </article>`;
   }
 

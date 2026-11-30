@@ -36,7 +36,7 @@ def create_spray_recommendation():
     return render_template(
         "spray_recommendation.html",
         can_view_budget=_has_budget_permission(
-            "BUDGET_VIEW", "BUDGET_CREATE", "BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"
+            "BUDGET_VIEW", "BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"
         ),
     )
 
@@ -47,7 +47,7 @@ def spray_recommendation_budget_summary():
     if "SPRAY_REC_CREATE" not in current_user.permissions:
         abort(403)
     if not _has_budget_permission(
-        "BUDGET_VIEW", "BUDGET_CREATE", "BUDGET_EDIT", "BUDGET_TEMPLATE_MANAGE"
+        "BUDGET_VIEW", "BUDGET_MANAGE", "BUDGET_TEMPLATE_MANAGE"
     ):
         abort(403)
 

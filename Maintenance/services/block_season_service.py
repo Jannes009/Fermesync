@@ -281,7 +281,7 @@ def create_block_season(project_ids, data):
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE())
         """, (
             project_id, season_year, data["crop_id"], data["variety_id"], data["block_no"], data["ha"],
-            data["plant_date"], data.get("agriculturist"), data.get("project_manager"),
+            data.get("plant_date") or None, data.get("agriculturist"), data.get("project_manager"),
             1 if data.get("is_active", True) else 0,
             1 if data.get("allow_spray_instructions", True) else 0,
             1 if data.get("allow_delivery_notes", True) else 0,
@@ -325,10 +325,15 @@ def update_block_season(block_season_id, project_ids, data):
                 int(data["field_id"]), int(data["warehouse_id"]), int(data["crop_id"]),
                 int(data["variety_id"]), str(data["block_no"]),
             )
-            existing_identity = tuple(int(existing[index]) for index in range(7))
-            existing_identity += (str(existing[7]),)
-            if requested_identity != existing_identity:
-                return BLOCK_SEASON_IN_USE
+            for index, (current, requested) in enumerate(zip(existing, requested_identity)):
+                if current is None or (isinstance(current, str) and not current.strip()):
+                    continue
+                if index == 7:
+                    unchanged = str(current) == str(requested)
+                else:
+                    unchanged = int(current) == int(requested)
+                if not unchanged:
+                    return BLOCK_SEASON_IN_USE
         project_id = existing[0]
         cursor.execute("""
             SELECT IdBlockSeason FROM agr.BlockSeasons
@@ -348,7 +353,7 @@ def update_block_season(block_season_id, project_ids, data):
             WHERE IdBlockSeason = ?
         """, (
             int(data["project_id"]), season_year, data["crop_id"], data["variety_id"], data["block_no"], data["ha"],
-            data["plant_date"], data.get("agriculturist"), data.get("project_manager"),
+            data.get("plant_date") or None, data.get("agriculturist"), data.get("project_manager"),
             1 if data["is_active"] else 0,
             1 if data["allow_spray_instructions"] else 0,
             1 if data["allow_delivery_notes"] else 0,
