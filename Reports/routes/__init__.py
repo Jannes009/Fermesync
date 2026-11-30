@@ -11,5 +11,6 @@ report_bp = Blueprint(
 
 from . import reports
 from . import chemical_analysis
+from . import delivery_note_report
 
 

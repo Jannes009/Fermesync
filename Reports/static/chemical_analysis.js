@@ -28,6 +28,8 @@
   let drilldownPage = 1;
   let drilldownContextBase = "";
   let documentActionInProgress = false;
+  let chartTableController = null;
+  let chartTableState = null;
   const charts = {};
   let dashboardController = null;
   let graphControllers = { chart1: null, chart2: null, chart3: null };
@@ -523,6 +525,490 @@
     }
   }
 
+  function chartTableParams(level, extra) {
+    readFilterSelections();
+    const chartNumber = chartTableState.chart;
+    const params = filterParams({
+      chart: chartNumber,
+      measure: document.getElementById("chart" + chartNumber + "Measure").value,
+      calculation: document.getElementById("chart" + chartNumber + "Calculation").value,
+      group_by: document.getElementById("chart" + chartNumber + "Group").value,
+      level,
+      ...(chartNumber === 1 ? {
+        interval: document.getElementById("chart1Interval").value,
+        cumulative: document.getElementById("chart1Cumulative").value
+      } : {}),
+      ...(extra || {})
+    });
+    return params;
+  }
+
+  function chartTableValue(value, unit, measure, calculation) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+    let formatted = measure === "cost"
+      ? FermeReports.formatCurrency(value)
+      : FermeReports.formatNumber(value) + (unit ? " " + unit : "");
+    if (calculation === "per_hectare") formatted += measure === "cost" ? " / ha" : " / ha";
+    return formatted;
+  }
+
+  function chartTableCell(row, value, className) {
+    const cell = document.createElement("td");
+    cell.textContent = value == null || value === "" ? "—" : String(value);
+    if (className) cell.className = className;
+    row.appendChild(cell);
+    return cell;
+  }
+
+  function chartTableHierarchyRow(level, item, parentId, id) {
+    const tr = document.createElement("tr");
+    tr.className = "chart-data-" + level + "-row chart-data-level-" +
+      (level === "group" ? "0" : level === "period" ? "1" : "2");
+    tr.dataset.level = level === "group" ? "0" : level === "period" ? "1" : "2";
+    tr.dataset.rowId = id;
+    if (parentId) tr.dataset.parentId = parentId;
+    if (item.group_value !== undefined) tr.dataset.groupValue = String(item.group_value);
+    if (item.period !== undefined) tr.dataset.period = String(item.period);
+
+    const labelCell = document.createElement("td");
+    const label = document.createElement("div");
+    label.className = "chart-data-label";
+    if (level !== "transaction") {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "chart-data-toggle";
+      toggle.dataset.chartDataToggle = "";
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-label", "Expand " + (item.label || "row"));
+      toggle.innerHTML = '<i class="fas fa-chevron-right" aria-hidden="true"></i>';
+      label.appendChild(toggle);
+    } else {
+      const spacer = document.createElement("span");
+      spacer.className = "chart-data-toggle";
+      spacer.setAttribute("aria-hidden", "true");
+      label.appendChild(spacer);
+    }
+    const text = document.createElement("span");
+    text.textContent = item.label || item.tx_date || "Not specified";
+    label.appendChild(text);
+    labelCell.appendChild(label);
+    tr.appendChild(labelCell);
+
+    if (level === "transaction") {
+      chartTableCell(tr, item.project);
+      chartTableCell(tr, item.product);
+      chartTableCell(tr, item.quantity == null ? "—" :
+        FermeReports.formatNumber(item.quantity) + (item.unit ? " " + item.unit : ""), "chart-data-number");
+      chartTableCell(tr, item.cost == null ? "—" : FermeReports.formatCurrency(item.cost), "chart-data-number");
+      const instructionCell = document.createElement("td");
+      if (item.spray_link) {
+        const link = document.createElement("a");
+        link.href = item.spray_link;
+        link.textContent = item.spray_header_no || "View instruction";
+        link.target = "_blank";
+        link.rel = "noopener";
+        instructionCell.appendChild(link);
+      } else {
+        instructionCell.textContent = item.spray_header_no || "—";
+      }
+      tr.appendChild(instructionCell);
+      chartTableCell(tr, "");
+      chartTableCell(tr, "");
+      chartTableCell(tr, "");
+      return tr;
+    }
+
+    for (let index = 0; index < 5; index += 1) chartTableCell(tr, "");
+    const measure = document.getElementById("chart" + chartTableState.chart + "Measure").value;
+    const calculation = document.getElementById("chart" + chartTableState.chart + "Calculation").value;
+    const unit = item.unit || "";
+    const value = item.value == null ? null : chartTableValue(item.value, unit, measure, calculation);
+    const periodValue = item.period_value == null ? null :
+      chartTableValue(item.period_value, unit, measure, calculation);
+    const cumulativeValue = item.cumulative_value == null ? null :
+      chartTableValue(item.cumulative_value, unit, measure, calculation);
+    chartTableCell(tr, value || "");
+    chartTableCell(tr, periodValue || "");
+    chartTableCell(tr, cumulativeValue || "");
+    return tr;
+  }
+
+  function chartTableInsertAfter(parent, elements) {
+    const parentId = parent.dataset.rowId;
+    let anchor = parent;
+    Array.from(document.querySelectorAll("#chartDataRows tr[data-parent-id]"))
+      .filter(row => row.dataset.parentId === parentId)
+      .forEach(row => { anchor = row; });
+    elements.forEach(element => {
+      anchor.after(element);
+      anchor = element;
+    });
+  }
+
+  function chartTableRemoveDescendants(parent) {
+    const parentLevel = Number(parent.dataset.level);
+    let next = parent.nextElementSibling;
+    while (next && (next.classList.contains("chart-data-load-more") ||
+      Number(next.dataset.level) > parentLevel)) {
+      const remove = next;
+      next = next.nextElementSibling;
+      remove.remove();
+    }
+  }
+
+  async function chartTableFetch(level, extra, signal) {
+    const data = await getJson(
+      "/reports/api/chemical-analysis/chart-table",
+      chartTableParams(level, extra),
+      signal || (chartTableController && chartTableController.signal)
+    );
+    if (!data.success) throw new Error(data.message || "Could not load chart table data.");
+    return data;
+  }
+
+  function chartTableStatus(message, kind) {
+    const status = document.getElementById("chartDataStatus");
+    status.textContent = message || "";
+    status.classList.toggle("error", kind === "error");
+  }
+
+  function chartTableExtraFor(parent, page) {
+    const extra = {group_value: parent.dataset.groupValue};
+    if (chartTableState.chart === 1) {
+      extra.period = parent.dataset.period;
+      extra.cumulative = "false";
+    }
+    if (page) extra.page = page;
+    return extra;
+  }
+
+  async function chartTableLoadTransactions(parent, page, loadAll, initialData, propagateError) {
+    const id = parent.dataset.rowId;
+    const requestState = chartTableState;
+    const toggle = parent.querySelector(".chart-data-toggle");
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.setAttribute("aria-label", "Collapse " + (parent.querySelector(".chart-data-label span:last-child").textContent || "row"));
+    chartTableStatus("Loading source transactions...");
+    try {
+      let data;
+      let currentPage = page;
+      let moreRows = 0;
+      let rows = [];
+      do {
+        if (initialData) {
+          data = initialData;
+          initialData = null;
+        } else {
+          const extra = chartTableExtraFor(parent, currentPage);
+          if (loadAll) extra.page_size = 100;
+          data = await chartTableFetch("transactions", extra);
+        }
+        if (chartTableState !== requestState) return;
+        if (currentPage === 1) chartTableRemoveDescendants(parent);
+        rows = data.rows.map((item, index) => {
+          item.label = item.tx_date ? String(item.tx_date).slice(0, 10) : "Transaction";
+          return chartTableHierarchyRow("transaction", item, id, id + "-tx-" + currentPage + "-" + index);
+        });
+        chartTableInsertAfter(parent, rows);
+        moreRows = data.pages - currentPage;
+        currentPage += 1;
+      } while (loadAll && moreRows > 0);
+      if (!loadAll && data.page < data.pages) {
+        const moreRow = document.createElement("tr");
+        moreRow.className = "chart-data-load-more";
+        moreRow.dataset.parentId = id;
+        const cell = document.createElement("td");
+        cell.colSpan = 9;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.chartDataMore = "";
+        button.dataset.page = String(data.page + 1);
+        button.textContent = "Load more transactions (" + (data.total - data.page * data.page_size) + " remaining)";
+        cell.appendChild(button);
+        moreRow.appendChild(cell);
+        const lastChild = rows.length ? rows[rows.length - 1] : parent;
+        lastChild.after(moreRow);
+      }
+      chartTableStatus(data.total ? "" : "No source transactions in this row.");
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      toggle.setAttribute("aria-expanded", "false");
+      chartTableStatus("Could not load source transactions. " + error.message, "error");
+      if (propagateError) throw error;
+    }
+  }
+
+  async function chartTableToggle(parent, forceOpen, expandAll) {
+    const requestState = chartTableState;
+    const toggle = parent.querySelector(".chart-data-toggle");
+    if (!toggle) return;
+    const currentlyOpen = toggle.getAttribute("aria-expanded") === "true";
+    if (currentlyOpen && !forceOpen) {
+      chartTableRemoveDescendants(parent);
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-label", "Expand " + parent.querySelector(".chart-data-label span:last-child").textContent);
+      return;
+    }
+    if (currentlyOpen) return;
+    toggle.setAttribute("aria-expanded", "true");
+    const level = Number(parent.dataset.level);
+    if (level === 2) return;
+    if (level === 1 || chartTableState.chart !== 1) {
+      await chartTableLoadTransactions(parent, 1, expandAll);
+      return;
+    }
+    chartTableStatus("Loading time periods...");
+    try {
+      const data = await chartTableFetch("periods", {
+        group_value: parent.dataset.groupValue
+      });
+      if (chartTableState !== requestState) return;
+      chartTableRemoveDescendants(parent);
+      const periodItems = data.items.map(item => ({
+        ...item,
+        group_value: parent.dataset.groupValue
+      }));
+      const rows = periodItems.map((item, index) =>
+        chartTableHierarchyRow("period", item, parent.dataset.rowId, parent.dataset.rowId + "-period-" + index)
+      );
+      chartTableInsertAfter(parent, rows);
+      chartTableStatus(rows.length ? "" : "No periods found for this grouping.");
+      if (expandAll) {
+        for (const periodRow of rows) await chartTableToggle(periodRow, true, true);
+      }
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      toggle.setAttribute("aria-expanded", "false");
+      chartTableStatus("Could not load time periods. " + error.message, "error");
+    }
+  }
+
+  function chartTableConfigureHeadings() {
+    const chart = chartTableState.chart;
+    const measure = document.getElementById("chart" + chart + "Measure").value;
+    const calculation = document.getElementById("chart" + chart + "Calculation").value;
+    const cumulative = chart === 1 && document.getElementById("chart1Cumulative").value === "true";
+    document.getElementById("chartDataValueHeading").textContent =
+      (measure === "cost" ? "Cost" : "Quantity") + (calculation === "per_hectare" ? " / ha" : "");
+    document.getElementById("chartDataPeriodHeading").hidden = !cumulative;
+    document.getElementById("chartDataCumulativeHeading").hidden = !cumulative;
+    document.getElementById("chartDataValueHeading").hidden = cumulative;
+    document.getElementById("chartDataMeta").textContent = [
+      selectedGroupLabel("chart" + chart + "Group") || "Overall",
+      measure === "cost" ? "Cost" : "Quantity",
+      calculation === "per_hectare" ? "Per hectare" : "Total",
+      chart === 1 ? document.querySelector('.interval-option.active[data-target="chart1Interval"] span').textContent : "",
+      cumulative ? "Cumulative" : "",
+      globalFilters.start_date || "All dates",
+      globalFilters.end_date ? "to " + globalFilters.end_date : "",
+      selectedGlobalFilterSummary()
+    ].filter(Boolean).join(" · ");
+  }
+
+  function chartTableExpandedPaths() {
+    return Array.from(document.querySelectorAll("#chartDataRows tr[data-row-id]"))
+      .filter(row => {
+        const toggle = row.querySelector(".chart-data-toggle[data-chart-data-toggle]");
+        return toggle && toggle.getAttribute("aria-expanded") === "true";
+      })
+      .map(row => {
+        const path = {
+          level: Number(row.dataset.level),
+          group_value: row.dataset.groupValue
+        };
+        if (chartTableState.chart === 1 && path.level === 1) {
+          path.period = row.dataset.period;
+        }
+        return path;
+      });
+  }
+
+  function selectedGlobalFilterSummary() {
+    const labels = [];
+    Object.entries(filterOptionContainers).forEach(([key, containerId]) => {
+      const selected = Array.from(document.querySelectorAll("#" + containerId + " input:checked"))
+        .map(input => input.closest(".slicer-option").dataset.label);
+      if (selected.length) {
+        const name = key === "product_type" ? "Product type" :
+          key.charAt(0).toUpperCase() + key.slice(1).replace("_", " ");
+        labels.push(name + ": " + selected.join(", "));
+      }
+    });
+    return labels.join(" · ");
+  }
+
+  async function openChartData(chart) {
+    readFilterSelections();
+    chartTableState = {chart};
+    document.getElementById("chartDataTitle").textContent =
+      document.querySelector("#chart" + chart).closest(".chart-card").querySelector("h2").textContent;
+    chartTableConfigureHeadings();
+    const modal = document.getElementById("chartDataModal");
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+    modal.setAttribute("aria-busy", "true");
+    moveDocumentActionsToChartData();
+    const rows = document.getElementById("chartDataRows");
+    rows.innerHTML = "";
+    chartTableStatus("Loading chart data...");
+    if (chartTableController) chartTableController.abort();
+    chartTableController = new AbortController();
+    try {
+      const data = await chartTableFetch("groups", null, chartTableController.signal);
+      if (!data.items.length) {
+        const empty = document.createElement("tr");
+        empty.className = "chart-data-empty";
+        const cell = document.createElement("td");
+        cell.colSpan = 9;
+        cell.textContent = "No data for the selected filters.";
+        empty.appendChild(cell);
+        rows.appendChild(empty);
+        chartTableStatus("");
+        return;
+      }
+      data.items.forEach((item, index) => {
+        const groupValue = chart === 1 && document.getElementById("chart1Group").value === "none"
+          ? "1" : item.key;
+        const group = {
+          ...item,
+          group_value: groupValue,
+          label: item.label,
+          cumulative_value: chart === 1 && document.getElementById("chart1Cumulative").value === "true"
+            ? item.value : null
+        };
+        rows.appendChild(chartTableHierarchyRow("group", group, null, "chart-data-group-" + index));
+      });
+      chartTableStatus(data.items.length + " groupings. Expand a row to view source data.");
+    } catch (error) {
+      if (error.name !== "AbortError") chartTableStatus("Could not load chart data. " + error.message, "error");
+    } finally {
+      modal.setAttribute("aria-busy", "false");
+    }
+  }
+
+  async function chartTablePrepareExpandedRows(paths) {
+    if (!chartTableState) return;
+    const requestState = chartTableState;
+    const modal = document.getElementById("chartDataModal");
+    modal.setAttribute("aria-busy", "true");
+    try {
+      if (!Array.isArray(paths) || paths.length > 1000) {
+        throw new Error("The expanded table state is invalid or too large to print.");
+      }
+
+      const groupPaths = paths.filter(path => path.level === 0);
+      const periodPaths = paths.filter(path => path.level === 1);
+      const groupRows = Array.from(document.querySelectorAll("#chartDataRows tr[data-level='0']"));
+      const expandedGroups = [];
+      const transactionPaths = [];
+      for (const path of groupPaths) {
+        const group = groupRows.find(row => row.dataset.groupValue === path.group_value);
+        if (!group) throw new Error("Could not restore an expanded table group.");
+        if (chartTableState.chart === 1) {
+          await chartTableToggle(group, true, false);
+          const toggle = group.querySelector(".chart-data-toggle");
+          if (toggle.getAttribute("aria-expanded") !== "true") {
+            throw new Error("Could not load the expanded time periods.");
+          }
+          expandedGroups.push(group);
+        } else {
+          transactionPaths.push(group);
+        }
+      }
+
+      if (chartTableState.chart === 1) {
+        for (const path of periodPaths) {
+          const period = Array.from(document.querySelectorAll("#chartDataRows tr[data-level='1']"))
+            .find(row =>
+              row.dataset.groupValue === path.group_value &&
+              row.dataset.period === path.period
+            );
+          if (!period || !expandedGroups.some(group => group.dataset.groupValue === path.group_value)) {
+            throw new Error("Could not restore an expanded time period.");
+          }
+          transactionPaths.push(period);
+        }
+      } else if (periodPaths.length) {
+        throw new Error("This chart does not support expanded time periods.");
+      }
+
+      let totalRecords = 0;
+      const pendingTransactions = [];
+      for (const parent of transactionPaths) {
+        const extra = chartTableExtraFor(parent, 1);
+        extra.page_size = 100;
+        const data = await chartTableFetch("transactions", extra);
+        totalRecords += data.total;
+        if (totalRecords > 50000) {
+          throw new Error("The expanded rows exceed the 50,000-record document limit. Collapse some rows or narrow the filters.");
+        }
+        pendingTransactions.push({parent, data});
+      }
+      for (const pending of pendingTransactions) {
+        await chartTableLoadTransactions(pending.parent, 1, true, pending.data, true);
+        if (chartTableState !== requestState) return;
+      }
+      chartTableStatus("");
+    } catch (error) {
+      if (chartTableState !== requestState) return;
+      throw error;
+    } finally {
+      modal.setAttribute("aria-busy", "false");
+    }
+  }
+
+  function closeChartData() {
+    const modal = document.getElementById("chartDataModal");
+    modal.classList.remove("open");
+    modal.setAttribute("aria-hidden", "true");
+    chartTableState = null;
+    moveDocumentActionsToHeading();
+    if (chartTableController) chartTableController.abort();
+  }
+
+  document.querySelectorAll(".chart-view-data").forEach(button => {
+    button.addEventListener("click", () => openChartData(Number(button.dataset.chart)));
+  });
+  document.getElementById("chartDataRows").addEventListener("click", async event => {
+    const more = event.target.closest("[data-chart-data-more]");
+    if (more) {
+      const parentId = more.closest("tr").dataset.parentId;
+      const parent = Array.from(document.querySelectorAll("#chartDataRows tr[data-row-id]"))
+        .find(row => row.dataset.rowId === parentId);
+      if (!parent) return;
+      const moreRow = more.closest("tr");
+      moreRow.remove();
+      await chartTableLoadTransactions(parent, Number(more.dataset.page));
+      return;
+    }
+    const toggle = event.target.closest("[data-chart-data-toggle]");
+    if (toggle) await chartTableToggle(toggle.closest("tr"));
+  });
+  document.getElementById("chartDataExpand").addEventListener("click", async () => {
+    const groups = Array.from(document.querySelectorAll("#chartDataRows tr[data-level='0']"));
+    for (const group of groups) {
+      await chartTableToggle(group, true, true);
+    }
+  });
+  document.getElementById("chartDataCollapse").addEventListener("click", () => {
+    document.querySelectorAll("#chartDataRows tr[data-level='0'],#chartDataRows tr[data-level='1']")
+      .forEach(row => {
+        chartTableRemoveDescendants(row);
+        const toggle = row.querySelector(".chart-data-toggle");
+        if (toggle) toggle.setAttribute("aria-expanded", "false");
+      });
+    chartTableStatus("All rows collapsed.");
+  });
+  document.getElementById("chartDataClose").addEventListener("click", closeChartData);
+  document.getElementById("chartDataModal").addEventListener("click", event => {
+    if (event.target === event.currentTarget) closeChartData();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && document.getElementById("chartDataModal").classList.contains("open")) {
+      closeChartData();
+    }
+  });
+
   function renderSourceRows(rows) {
     const tbody = document.getElementById("sourceRows");
     tbody.innerHTML = "";
@@ -634,6 +1120,14 @@
     const exportButton = document.getElementById("drilldownExport");
     if (actions && exportButton && actions.parentElement !== exportButton.parentElement) {
       exportButton.before(actions);
+    }
+  }
+
+  function moveDocumentActionsToChartData() {
+    const actions = document.getElementById("documentActions");
+    const closeButton = document.getElementById("chartDataClose");
+    if (actions && closeButton && actions.parentElement !== closeButton.parentElement) {
+      closeButton.before(actions);
     }
   }
 
@@ -987,6 +1481,24 @@
     if (params.has("chart1_cumulative")) {
       document.getElementById("chart1Cumulative").value = params.get("chart1_cumulative");
     }
+    if (documentContext === "chart_data") {
+      const chart = Number(params.get("chart"));
+      if (![1, 2, 3].includes(chart)) throw new Error("The chart-data document context is invalid.");
+      setSegmentedValue("chart" + chart + "Measure", params.get("measure"));
+      setSegmentedValue("chart" + chart + "Calculation", params.get("calculation"));
+      setGroupValue("chart" + chart + "Group", params.get("group_by"));
+      if (chart === 1) {
+        const interval = params.get("interval");
+        document.getElementById("chart1Interval").value = interval;
+        document.querySelectorAll('.interval-option[data-target="chart1Interval"]').forEach(button => {
+          const selected = button.dataset.value === interval;
+          button.classList.toggle("active", selected);
+          button.setAttribute("aria-pressed", String(selected));
+        });
+        document.getElementById("chart1Cumulative").value = params.get("cumulative");
+        setSegmentedValue("chart1Cumulative", params.get("cumulative"));
+      }
+    }
     if (documentContext === "source") {
       sourceSearch = params.get("search") || "";
       sourceSort = params.get("sort") || sourceSort;
@@ -996,6 +1508,7 @@
   }
 
   function getDocumentContext() {
+    if (document.getElementById("chartDataModal").classList.contains("open")) return "chart_data";
     if (document.getElementById("drilldownModal").classList.contains("open")) return "drilldown";
     return document.getElementById("sourceTab").classList.contains("active") ? "source" : "report";
   }
@@ -1014,6 +1527,36 @@
           sort: sourceSort,
           direction: sourceDirection
         }).toString()
+      };
+    }
+    if (context === "chart_data") {
+      if (!chartTableState) throw new Error("Open chart data before creating its document.");
+      const chart = chartTableState.chart;
+      const expandedPaths = chartTableExpandedPaths();
+      if (expandedPaths.length > 1000) {
+        throw new Error("Too many expanded rows to create a document. Collapse some rows and try again.");
+      }
+      const expanded = JSON.stringify(expandedPaths);
+      if (expanded.length > 30000) {
+        throw new Error("Too many expanded rows to create a document. Collapse some rows and try again.");
+      }
+      const query = filterParams({
+        chart,
+        measure: document.getElementById("chart" + chart + "Measure").value,
+        calculation: document.getElementById("chart" + chart + "Calculation").value,
+        group_by: document.getElementById("chart" + chart + "Group").value,
+        expanded,
+        ...(chart === 1 ? {
+          interval: document.getElementById("chart1Interval").value,
+          cumulative: document.getElementById("chart1Cumulative").value
+        } : {})
+      }).toString();
+      if (query.length > 50000) {
+        throw new Error("The expanded table state is too large to create a document. Collapse some rows and try again.");
+      }
+      return {
+        context,
+        query
       };
     }
     return {
@@ -1066,6 +1609,11 @@
           : "");
       document.getElementById("drilldownPrintFilters").textContent = "Filters: " + filters;
       document.getElementById("drilldownPrintGenerated").textContent = generated;
+      return;
+    }
+    if (context === "chart_data") {
+      document.getElementById("chartDataMeta").textContent +=
+        " · Reporting period: " + period + " · Filters: " + filters + " · " + generated;
       return;
     }
     document.getElementById("documentPrintMeta").hidden = false;
@@ -1147,6 +1695,7 @@
       drilldownPrevDisabled: context === "drilldown" ? document.getElementById("drilldownPrev").disabled : null,
       drilldownNextDisabled: context === "drilldown" ? document.getElementById("drilldownNext").disabled : null,
       drilldownScrollTop: context === "drilldown" ? document.querySelector(".drilldown-table-scroll").scrollTop : null,
+      chartDataRows: context === "chart_data" ? document.getElementById("chartDataRows").innerHTML : null,
       chartSizes: {}
     };
     document.body.dataset.documentContext = context;
@@ -1163,6 +1712,15 @@
         }
       } else if (context === "report") {
         if (!await refreshAll()) throw new Error("The report charts could not be refreshed for printing.");
+      } else if (context === "chart_data") {
+        const chart = Number(documentLocationParams.get("chart"));
+        await openChartData(chart);
+        const status = document.getElementById("chartDataStatus");
+        if (status.classList.contains("error")) {
+          throw new Error(status.textContent || "Could not load chart data.");
+        }
+        await chartTablePrepareExpandedRows(JSON.parse(documentLocationParams.get("expanded") || "[]"));
+        document.body.dataset.chartTablePrint = "true";
       } else if (context !== "report") {
         throw new Error("Unknown document context.");
       }
@@ -1189,6 +1747,11 @@
           document.getElementById("drilldownNext").disabled = restoreState.drilldownNextDisabled;
           document.querySelector(".drilldown-table-scroll").scrollTop = restoreState.drilldownScrollTop;
         }
+        if (context === "chart_data") {
+          delete document.body.dataset.chartTablePrint;
+          document.getElementById("chartDataRows").innerHTML = restoreState.chartDataRows;
+          closeChartData();
+        }
         restoreChartSizes(restoreState.chartSizes);
       };
     } catch (error) {
@@ -1210,6 +1773,11 @@
         document.getElementById("drilldownPrev").disabled = restoreState.drilldownPrevDisabled;
         document.getElementById("drilldownNext").disabled = restoreState.drilldownNextDisabled;
         document.querySelector(".drilldown-table-scroll").scrollTop = restoreState.drilldownScrollTop;
+      }
+      if (context === "chart_data") {
+        delete document.body.dataset.chartTablePrint;
+        document.getElementById("chartDataRows").innerHTML = restoreState.chartDataRows;
+        closeChartData();
       }
       restoreChartSizes(restoreState.chartSizes);
       throw error;

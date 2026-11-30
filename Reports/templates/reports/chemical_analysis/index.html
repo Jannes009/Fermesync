@@ -129,6 +129,7 @@
               <button type="button" class="interval-option" data-target="chart1Interval" data-value="plant_week" aria-pressed="false" title="Planting-relative"><i class="fas fa-seedling" aria-hidden="true"></i><span>Planting-relative</span></button>
             </div>
             <input type="hidden" id="chart1Interval" value="weekly">
+            <button type="button" class="button-secondary chart-view-data" data-chart="1"><i class="fas fa-table" aria-hidden="true"></i> View Data</button>
           </div>
         </div>
         <div class="chart-empty" id="chart1Empty"></div>
@@ -158,6 +159,7 @@
             <div class="segmented" data-target="chart2Calculation"><button type="button" class="active" data-value="total">Total</button><button type="button" data-value="per_hectare">Per hectare</button></div>
             <input type="hidden" id="chart2Calculation" value="total">
             <input type="hidden" id="chart2Group" value="crop">
+            <button type="button" class="button-secondary chart-view-data" data-chart="2"><i class="fas fa-table" aria-hidden="true"></i> View Data</button>
           </div>
         </div>
         <div class="chart-empty" id="chart2Empty"></div>
@@ -186,6 +188,7 @@
             <div class="segmented" data-target="chart3Calculation"><button type="button" class="active" data-value="total">Total</button><button type="button" data-value="per_hectare">Per hectare</button></div>
             <input type="hidden" id="chart3Calculation" value="total">
             <input type="hidden" id="chart3Group" value="product">
+            <button type="button" class="button-secondary chart-view-data" data-chart="3"><i class="fas fa-table" aria-hidden="true"></i> View Data</button>
           </div>
         </div>
         <div class="chart-empty" id="chart3Empty"></div>
@@ -231,6 +234,35 @@
     </div>
   </section>
 </main>
+
+<div class="chart-data-backdrop" id="chartDataModal" aria-hidden="true">
+  <section class="chart-data-modal" role="dialog" aria-modal="true" aria-labelledby="chartDataTitle">
+    <header class="chart-data-header">
+      <div>
+        <h2 id="chartDataTitle">Chart data</h2>
+        <p id="chartDataMeta"></p>
+      </div>
+      <div class="chart-data-actions">
+        <button type="button" class="button-secondary" id="chartDataExpand"><i class="fas fa-angles-down" aria-hidden="true"></i> Expand all</button>
+        <button type="button" class="button-secondary" id="chartDataCollapse"><i class="fas fa-angles-up" aria-hidden="true"></i> Collapse all</button>
+        <button type="button" class="drilldown-close" id="chartDataClose" aria-label="Close dialog"><i class="fas fa-times" aria-hidden="true"></i></button>
+      </div>
+    </header>
+    <div class="chart-data-status" id="chartDataStatus" role="status" aria-live="polite"></div>
+    <div class="chart-data-scroll">
+      <table class="chart-data-table">
+        <thead><tr>
+          <th>Grouping / transaction</th><th>Project</th><th>Product</th>
+          <th class="chart-data-number">Quantity</th><th class="chart-data-number">Cost</th>
+          <th>Spray instruction</th><th class="chart-data-number" id="chartDataValueHeading">Value</th>
+          <th class="chart-data-number" id="chartDataPeriodHeading" hidden>Period</th>
+          <th class="chart-data-number" id="chartDataCumulativeHeading" hidden>Cumulative</th>
+        </tr></thead>
+        <tbody id="chartDataRows"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
 
 <div class="drilldown-backdrop" id="drilldownModal" aria-hidden="true">
   <section class="drilldown-modal" role="dialog" aria-modal="true" aria-labelledby="drilldownTitle" aria-describedby="drilldownMeta">

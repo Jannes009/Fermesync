@@ -1,0 +1,138 @@
+{% extends "reports/reports_base.html" %}
+
+{% block title %}Delivery Note Report | Fermesync{% endblock %}
+
+{% block reports_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<main class="reports-page delivery-note-page">
+  <div class="reports-heading">
+    <div>
+      <h1>Delivery Note Report</h1>
+      <p>Review delivered, sold and invoiced production, yield and chemical efficiency by BlockSeason.</p>
+      <small class="refresh-status" id="reportLoadStatus" role="status" aria-live="polite">Loading report data...</small>
+    </div>
+    <div class="reports-heading-actions">
+      <a class="button-secondary" id="exportExcel" href="/reports/api/delivery-note-report/export"><i class="fas fa-file-excel"></i> Export Excel</a>
+    </div>
+  </div>
+
+  <section class="filter-panel" id="filterPanel">
+    <div class="filter-panel-header">
+      <button type="button" class="filter-collapse" id="filterCollapse" aria-expanded="true"><span><i class="fas fa-filter"></i> Filters <small id="activeFilterCount"></small></span><i class="fas fa-chevron-up"></i></button>
+      <div class="filter-actions"><button type="button" class="button-secondary" id="clearFilters">Clear</button></div>
+    </div>
+    <div class="filter-grid" id="filterGrid">
+      <label class="date-filter"><span>Start date</span><input type="date" id="startDate"></label>
+      <label class="date-filter"><span>End date</span><input type="date" id="endDate"></label>
+      <div class="filter-slicer" data-filter="season"><button type="button" class="slicer-trigger"><span>Season</span><span class="slicer-count"></span><i class="fas fa-chevron-down"></i></button><div class="slicer-dropdown"><input class="slicer-search" type="search" placeholder="Search seasons"><div class="slicer-options" id="seasonOptions"></div></div></div>
+      <div class="filter-slicer" data-filter="farm"><button type="button" class="slicer-trigger"><span>Farm</span><span class="slicer-count"></span><i class="fas fa-chevron-down"></i></button><div class="slicer-dropdown"><input class="slicer-search" type="search" placeholder="Search farms"><div class="slicer-options" id="farmOptions"></div></div></div>
+      <div class="filter-slicer" data-filter="crop"><button type="button" class="slicer-trigger"><span>Crop</span><span class="slicer-count"></span><i class="fas fa-chevron-down"></i></button><div class="slicer-dropdown"><input class="slicer-search" type="search" placeholder="Search crops"><div class="slicer-options" id="cropOptions"></div></div></div>
+      <div class="filter-slicer" data-filter="project"><button type="button" class="slicer-trigger"><span>Project</span><span class="slicer-count"></span><i class="fas fa-chevron-down"></i></button><div class="slicer-dropdown"><input class="slicer-search" type="search" placeholder="Search projects"><div class="slicer-options" id="projectOptions"></div></div></div>
+      <div class="filter-slicer" data-filter="block_season"><button type="button" class="slicer-trigger"><span>BlockSeason</span><span class="slicer-count"></span><i class="fas fa-chevron-down"></i></button><div class="slicer-dropdown"><input class="slicer-search" type="search" placeholder="Search BlockSeasons"><div class="slicer-options" id="blockSeasonOptions"></div></div></div>
+      <div class="filter-slicer" data-filter="variety"><button type="button" class="slicer-trigger"><span>Variety</span><span class="slicer-count"></span><i class="fas fa-chevron-down"></i></button><div class="slicer-dropdown"><input class="slicer-search" type="search" placeholder="Search varieties"><div class="slicer-options" id="varietyOptions"></div></div></div>
+    </div>
+  </section>
+
+  <div class="kpi-grid">
+    <article class="kpi-card"><span>Total delivered kg</span><strong id="kpiDelivered">-</strong></article>
+    <article class="kpi-card"><span>Yield per hectare</span><strong id="kpiYield">-</strong></article>
+    <article class="kpi-card"><span>Total chemical expenditure</span><strong id="kpiChemical">-</strong></article>
+    <article class="kpi-card"><span>Chemical expenditure per kg</span><strong id="kpiChemicalKg">-</strong></article>
+  </div>
+
+  <div class="charts-grid">
+    <article class="chart-card">
+      <div class="chart-card-header">
+        <div><h2>Production Performance</h2><p id="productionSubtitle">Total delivered kg by project</p></div>
+        <div class="chart-controls">
+          <div class="segmented" data-target="productionQuantity" role="group" aria-label="Production quantity"><button type="button" class="active" data-value="delivered">Delivered</button><button type="button" data-value="sold">Sold</button><button type="button" data-value="invoiced">Invoiced</button></div><input type="hidden" id="productionQuantity" value="delivered">
+          <div class="segmented" data-target="productionDisplay" role="group" aria-label="Production display"><button type="button" class="active" data-value="total">Total</button><button type="button" data-value="per_hectare">Per hectare</button></div><input type="hidden" id="productionDisplay" value="total">
+          <div class="segmented" data-target="productionPercentage" role="group" aria-label="Production measurement"><button type="button" class="active" data-value="false">Quantity (kg)</button><button type="button" data-value="true">Percentage</button></div><input type="hidden" id="productionPercentage" value="false">
+        </div>
+      </div>
+      <input type="hidden" id="productionGroup" value="project">
+      <div class="chart-empty" id="productionEmpty"></div>
+      <div class="chart-container"><canvas id="productionChart"></canvas></div>
+      <div class="chart-group-selector">
+        <span class="chart-group-label">Group by</span>
+        <div class="group-tile-list" role="group" aria-label="Group production performance">
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="farm" aria-pressed="false"><i class="fas fa-tractor" aria-hidden="true"></i><span>Farm</span></button>
+          <button type="button" class="group-tile active" data-target="productionGroup" data-value="project" aria-pressed="true"><i class="fas fa-project-diagram" aria-hidden="true"></i><span>Project</span></button>
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="agent" aria-pressed="false"><i class="fas fa-user-tie" aria-hidden="true"></i><span>Agent</span></button>
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="packhouse" aria-pressed="false"><i class="fas fa-warehouse" aria-hidden="true"></i><span>Packhouse</span></button>
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="main_production_unit" aria-pressed="false"><i class="fas fa-industry" aria-hidden="true"></i><span>Main production unit</span></button>
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="transporter" aria-pressed="false"><i class="fas fa-truck" aria-hidden="true"></i><span>Transporter</span></button>
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="product" aria-pressed="false"><i class="fas fa-box" aria-hidden="true"></i><span>Product</span></button>
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="crop" aria-pressed="false"><i class="fas fa-seedling" aria-hidden="true"></i><span>Crop</span></button>
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="variety" aria-pressed="false"><i class="fas fa-leaf" aria-hidden="true"></i><span>Variety</span></button>
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="class" aria-pressed="false"><i class="fas fa-layer-group" aria-hidden="true"></i><span>Class</span></button>
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="mass" aria-pressed="false"><i class="fas fa-weight-hanging" aria-hidden="true"></i><span>Mass</span></button>
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="size" aria-pressed="false"><i class="fas fa-ruler" aria-hidden="true"></i><span>Size</span></button>
+          <button type="button" class="group-tile" data-target="productionGroup" data-value="brand" aria-pressed="false"><i class="fas fa-tags" aria-hidden="true"></i><span>Brand</span></button>
+        </div>
+      </div>
+    </article>
+
+    <article class="chart-card">
+      <div class="chart-card-header">
+        <div><h2>Chemical Expenditure vs Yield</h2><p id="chemicalSubtitle">Efficiency view</p></div>
+        <div class="chart-controls"><div class="segmented" data-target="chemicalMode" role="group" aria-label="Scatter mode"><button type="button" class="active" data-value="efficiency">Efficiency</button><button type="button" data-value="total">Total</button></div><input type="hidden" id="chemicalMode" value="efficiency"></div>
+      </div>
+      <div class="chart-empty" id="chemicalEmpty"></div>
+      <div class="chart-container"><canvas id="chemicalChart"></canvas></div>
+    </article>
+
+    <article class="chart-card chart-wide">
+      <div class="chart-card-header">
+        <div><h2>Yield Over Time</h2><p id="timeSubtitle">Monthly period quantities</p></div>
+        <div class="chart-controls">
+          <div class="interval-selector" role="group" aria-label="Time grouping">
+            <button type="button" class="interval-option" data-target="timeInterval" data-value="daily" aria-pressed="false"><i class="fas fa-calendar-day" aria-hidden="true"></i><span>Daily</span></button>
+            <button type="button" class="interval-option" data-target="timeInterval" data-value="weekly" aria-pressed="false"><i class="fas fa-calendar-week" aria-hidden="true"></i><span>Weekly</span></button>
+            <button type="button" class="interval-option active" data-target="timeInterval" data-value="monthly" aria-pressed="true"><i class="fas fa-calendar-alt" aria-hidden="true"></i><span>Monthly</span></button>
+          </div><input type="hidden" id="timeInterval" value="monthly">
+          <div class="segmented" data-target="timeCumulative" role="group" aria-label="Time display"><button type="button" class="active" data-value="false">Period</button><button type="button" data-value="true">Cumulative</button></div><input type="hidden" id="timeCumulative" value="false">
+        </div>
+      </div>
+      <div class="series-selector" role="group" aria-label="Quantity series">
+        <label><input type="checkbox" value="delivered" checked> Delivered</label>
+        <label><input type="checkbox" value="sold" checked> Sold</label>
+        <label><input type="checkbox" value="invoiced"> Invoiced</label>
+      </div>
+      <input type="hidden" id="timeGroup" value="none">
+      <div class="chart-empty" id="timeEmpty"></div>
+      <div class="chart-container"><canvas id="timeChart"></canvas></div>
+      <div class="chart-group-selector">
+        <span class="chart-group-label">Group by</span>
+        <div class="group-tile-list" role="group" aria-label="Group yield over time">
+          <button type="button" class="group-tile active" data-target="timeGroup" data-value="none" aria-pressed="true"><i class="fas fa-chart-line" aria-hidden="true"></i><span>Overall</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="farm" aria-pressed="false"><i class="fas fa-tractor" aria-hidden="true"></i><span>Farm</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="project" aria-pressed="false"><i class="fas fa-project-diagram" aria-hidden="true"></i><span>Project</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="crop" aria-pressed="false"><i class="fas fa-seedling" aria-hidden="true"></i><span>Crop</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="variety" aria-pressed="false"><i class="fas fa-leaf" aria-hidden="true"></i><span>Variety</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="agent" aria-pressed="false"><i class="fas fa-user-tie" aria-hidden="true"></i><span>Agent</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="packhouse" aria-pressed="false"><i class="fas fa-warehouse" aria-hidden="true"></i><span>Packhouse</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="main_production_unit" aria-pressed="false"><i class="fas fa-industry" aria-hidden="true"></i><span>Main production unit</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="transporter" aria-pressed="false"><i class="fas fa-truck" aria-hidden="true"></i><span>Transporter</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="product" aria-pressed="false"><i class="fas fa-box" aria-hidden="true"></i><span>Product</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="class" aria-pressed="false"><i class="fas fa-layer-group" aria-hidden="true"></i><span>Class</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="mass" aria-pressed="false"><i class="fas fa-weight-hanging" aria-hidden="true"></i><span>Mass</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="size" aria-pressed="false"><i class="fas fa-ruler" aria-hidden="true"></i><span>Size</span></button>
+          <button type="button" class="group-tile" data-target="timeGroup" data-value="brand" aria-pressed="false"><i class="fas fa-tags" aria-hidden="true"></i><span>Brand</span></button>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <div class="drilldown-backdrop" id="projectModal" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle">
+    <section class="drilldown-modal">
+      <div class="drilldown-header"><div><h2 id="projectModalTitle">Project detail</h2><p id="projectModalSubtitle"></p></div><button type="button" class="drilldown-close" id="projectModalClose" aria-label="Close"><i class="fas fa-times"></i></button></div>
+      <div class="drilldown-summary" id="projectModalSummary"></div>
+    </section>
+  </div>
+</main>
+<script src="{{ url_for('reports.static', filename='delivery_note_report.js') }}?{{ filemtime('reports', 'delivery_note_report.js') }}"></script>
+{% endblock %}

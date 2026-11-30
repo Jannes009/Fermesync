@@ -58,7 +58,7 @@ def get_destinations(cursor):
 
 def get_production_unit_codes(cursor):
     query = """
-    SELECT ProjectLink, [ProjectCode] + '-' + [ProjectName] AS display_name FROM [mkt].[_uvMarketProdUnit]
+    SELECT ProjectLink, [ProjectCode] + '-' + [ProjectName] AS display_name FROM cmn._uvProject
     ORDER BY display_name 
     """
     cursor.execute(query)

@@ -1128,6 +1128,256 @@ def chemical_analysis_chart_data():
         close_db_connection(conn, cursor)
 
 
+@report_bp.route("/api/chemical-analysis/chart-table", methods=["GET"])
+@login_required
+def chemical_analysis_chart_table():
+    _require_view()
+    chart = request.args.get("chart", "")
+    measure = request.args.get("measure", "cost")
+    calculation = request.args.get("calculation", "total")
+    group_by = request.args.get("group_by", "none")
+    interval = request.args.get("interval", "weekly")
+    cumulative = request.args.get("cumulative", "false").lower() in ("true", "1")
+    level = request.args.get("level", "groups")
+
+    if chart not in ("1", "2", "3") or measure not in ("cost", "quantity"):
+        return jsonify({"success": False, "message": "Invalid chart table configuration"}), 400
+    if calculation not in ("total", "per_hectare"):
+        return jsonify({"success": False, "message": "Invalid chart calculation"}), 400
+    if level not in ("groups", "periods", "transactions", "all"):
+        return jsonify({"success": False, "message": "Invalid chart table level"}), 400
+    if chart == "1":
+        if group_by != "none" and group_by not in GROUP_COLUMNS:
+            return jsonify({"success": False, "message": "Invalid chart grouping"}), 400
+        if interval not in ("daily", "weekly", "monthly", "plant_week"):
+            return jsonify({"success": False, "message": "Invalid chart interval"}), 400
+        if level == "periods" and request.args.get("group_value") in (None, "") and group_by != "none":
+            return jsonify({"success": False, "message": "Missing chart category"}), 400
+    elif group_by not in GROUP_COLUMNS:
+        return jsonify({"success": False, "message": "Invalid chart grouping"}), 400
+    if chart != "1" and level == "periods":
+        return jsonify({"success": False, "message": "Invalid chart table level"}), 400
+
+    filters = _get_filters(request)
+    where, params = _build_filter_sql(filters)
+    chart_where = where
+    if chart == "1" and interval == "plant_week":
+        chart_where += " AND C.BSPlantDate IS NOT NULL"
+
+    time_expression = None
+    if chart == "1":
+        time_expression = {
+            "daily": "CONVERT(varchar(10), C.TxDate, 23)",
+            "weekly": "C.WeekNo",
+            "monthly": "CONVERT(varchar(7), C.TxDate, 23)",
+            "plant_week": PLANT_WEEK_EXPRESSION,
+        }[interval]
+
+    group_expression = GROUP_COLUMNS.get(group_by) if group_by != "none" else None
+    key_expression = GROUP_KEY_COLUMNS.get(group_by) if group_by != "none" else "CAST(1 AS int)"
+    label_expression = (
+        f"COALESCE({group_expression},'Not specified')" if group_expression else "'Overall'"
+    )
+    value_expression = "-C.TotalCost" if measure == "cost" else "-C.Qty"
+
+    group_value = request.args.get("group_value")
+    if group_by != "none" and level in ("periods", "transactions"):
+        if group_value in (None, ""):
+            return jsonify({"success": False, "message": "Missing chart category"}), 400
+        if group_by in NUMERIC_GROUPS:
+            try:
+                group_value = int(group_value)
+            except (TypeError, ValueError):
+                return jsonify({"success": False, "message": "Invalid chart category"}), 400
+
+    try:
+        page = max(1, int(request.args.get("page", 1)))
+        page_size = min(100, max(10, int(request.args.get("page_size", 50))))
+    except (TypeError, ValueError):
+        page, page_size = 1, 50
+    all_records = level == "all"
+    if all_records:
+        page, page_size = 1, MAX_DOCUMENT_RECORDS
+
+    conn = create_db_connection()
+    cursor = conn.cursor()
+    try:
+        if level == "groups":
+            if chart == "1":
+                rows = _grouped_metrics(
+                    cursor, chart_where, params, value_expression, key_expression,
+                    label_expression, calculation == "per_hectare", time_expression,
+                )
+                grouped = {}
+                for row in rows:
+                    item = grouped.setdefault(str(row["key"]), {
+                        "key": str(row["key"]), "label": row["label"],
+                        "value": 0.0, "period_count": 0,
+                    })
+                    if row["value"] is not None:
+                        item["value"] += row["value"]
+                        item["period_count"] += 1
+                items = list(grouped.values())
+                items.sort(key=lambda item: item["value"] or 0, reverse=True)
+            else:
+                rows = _grouped_metrics(
+                    cursor, where, params, value_expression, key_expression,
+                    label_expression, calculation == "per_hectare",
+                )
+                items = [{
+                    "key": str(row["key"]),
+                    "label": row["label"],
+                    "value": row["value"],
+                } for row in rows]
+            return jsonify({
+                "success": True, "items": items,
+                "group_by": group_by, "measure": measure,
+                "calculation": calculation,
+            })
+
+        if level == "periods":
+            clauses = [chart_where]
+            query_params = list(params)
+            if group_by != "none":
+                clauses.append(f"{key_expression} = ?")
+                query_params.append(group_value)
+            rows = _grouped_metrics(
+                cursor, " AND ".join(f"({clause})" for clause in clauses),
+                query_params, value_expression, key_expression, label_expression,
+                calculation == "per_hectare", time_expression,
+            )
+            periods = {}
+            for row in rows:
+                value = row["period"]
+                periods[str(value)] = {
+                    "period": str(value),
+                    "label": _chart_period_label(value, interval),
+                    "value": row["value"],
+                }
+            items = list(periods.values())
+            items.sort(
+                key=lambda item: int(item["period"]) if interval == "plant_week" else item["period"]
+            )
+            running_value = 0.0
+            for item in items:
+                period_value = item["value"]
+                if period_value is not None:
+                    running_value += period_value
+                item["period_value"] = period_value
+                item["cumulative_value"] = running_value if period_value is not None or running_value else None
+            return jsonify({
+                "success": True, "items": items,
+                "group_by": group_by, "measure": measure,
+                "calculation": calculation, "cumulative": cumulative,
+            })
+
+        selection_args = MultiDict(request.args.items(multi=True))
+        if chart == "1":
+            if level == "all":
+                pass
+            else:
+                selection_args.setlist("cumulative", ["false"])
+        if level == "transactions":
+            selection_args.setlist("chart", [chart])
+            selection_args.setlist("group_by", [group_by])
+            selection_args.setlist("measure", [measure])
+            selection_args.setlist("calculation", [calculation])
+            selection, error = _build_drilldown_selection(SimpleNamespace(args=selection_args))
+            if error:
+                return error
+            combined_where = selection["combined_where"]
+            query_params = list(selection["query_params"])
+        else:
+            combined_where = chart_where
+            query_params = list(params)
+            if group_by != "none" and level != "all":
+                combined_where += f" AND {key_expression} = ?"
+                query_params.append(group_value)
+            if chart == "1" and level != "all":
+                period = request.args.get("period")
+                if interval == "plant_week":
+                    try:
+                        numeric_period = int(period)
+                        if str(numeric_period) != period:
+                            raise ValueError
+                    except (TypeError, ValueError):
+                        return jsonify({"success": False, "message": "Invalid chart period"}), 400
+                    combined_where += f" AND {PLANT_WEEK_EXPRESSION} = ?"
+                    query_params.append(numeric_period)
+                else:
+                    bounds = _period_bounds(period or "", interval)
+                    if bounds is None:
+                        return jsonify({"success": False, "message": "Invalid chart period"}), 400
+                    combined_where += " AND C.TxDate >= CONVERT(date, ?, 23) AND C.TxDate < CONVERT(date, ?, 23)"
+                    query_params.extend([bounds[0].isoformat(), bounds[1].isoformat()])
+
+        cursor.execute(
+            f"SELECT COUNT(*) AS RecordCount {BASE_FROM} WHERE {combined_where}",
+            tuple(query_params),
+        )
+        record_count = int(cursor.fetchone().RecordCount or 0)
+        if all_records and record_count > MAX_DOCUMENT_RECORDS:
+            return jsonify({
+                "success": False,
+                "message": "Chart table exceeds the 50,000-record limit. Narrow the filters and try again.",
+            }), 413
+        offset = (page - 1) * page_size
+        cursor.execute(
+            f"""
+            SELECT C.CacheRowId, C.TxDate, C.Id, C.FarmName, P.ProjectName,
+                   C.CropDescription, C.VarietyDescription, C.GroupDescription,
+                   C.StkCrpType, C.ProductCode, C.ProductDescription,
+                   C.ChemActIngredient, C.Qty, COALESCE(C.UnitCode, 'Unknown') AS UnitCode,
+                   C.TotalCost, C.IdSprayH, C.SprayHNo, C.SprayPHa,
+                   {key_expression} AS GroupKey,
+                   {time_expression if chart == '1' else 'CAST(NULL AS varchar(32))'} AS Period
+            {BASE_FROM}
+            WHERE {combined_where}
+            ORDER BY C.TxDate DESC, C.CacheRowId DESC
+            OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+            """,
+            tuple(query_params + [offset, page_size]),
+        )
+        can_view_spray = "SPRAY_REC_VIEW" in (current_user.permissions or [])
+        records = []
+        for row in cursor.fetchall():
+            spray_id = int(row.IdSprayH) if row.IdSprayH is not None else None
+            records.append({
+                "tx_date": _json_safe(row.TxDate),
+                "transaction_type": row.Id,
+                "farm": row.FarmName,
+                "project": row.ProjectName,
+                "crop": row.CropDescription,
+                "variety": row.VarietyDescription,
+                "group": row.GroupDescription,
+                "product_type": row.StkCrpType,
+                "stock_code": row.ProductCode,
+                "product": row.ProductDescription,
+                "ingredient": row.ChemActIngredient,
+                "quantity": -float(row.Qty or 0),
+                "unit": row.UnitCode,
+                "cost": -float(row.TotalCost or 0),
+                "spray_header_no": row.SprayHNo,
+                "spray_hectares": float(row.SprayPHa) if row.SprayPHa is not None else None,
+                "spray_link": (
+                    url_for("agri.spray_execution_page", spray_id=spray_id)
+                    if spray_id is not None and can_view_spray else None
+                ),
+                "group_value": str(row.GroupKey),
+                "period": str(row.Period) if row.Period is not None else None,
+            })
+        return jsonify({
+            "success": True, "rows": records, "page": page,
+            "page_size": page_size, "total": record_count,
+            "pages": max(1, (record_count + page_size - 1) // page_size),
+        })
+    except Exception as ex:
+        current_app.logger.exception("Chemical analysis chart table error")
+        return jsonify({"success": False, "message": "Could not load chart table data"}), 500
+    finally:
+        close_db_connection(conn, cursor)
+
+
 @report_bp.route("/api/chemical-analysis/drilldown", methods=["GET"])
 @login_required
 def chemical_analysis_drilldown():
@@ -1514,6 +1764,10 @@ DOCUMENT_DRILLDOWN_KEYS = DOCUMENT_FILTER_KEYS | {
     "period", "period_start", "period_end", "period_label", "group_value",
     "selection_label", "page", "page_size",
 }
+DOCUMENT_CHART_TABLE_KEYS = DOCUMENT_FILTER_KEYS | {
+    "chart", "measure", "calculation", "group_by", "interval", "cumulative",
+    "expanded",
+}
 
 
 def _validate_document_query(raw_query, context):
@@ -1524,10 +1778,18 @@ def _validate_document_query(raw_query, context):
     except ValueError:
         return None, (jsonify({"success": False, "message": "Too many document parameters"}), 400)
 
-    allowed = DOCUMENT_DRILLDOWN_KEYS if context == "drilldown" else (
-        DOCUMENT_FILTER_KEYS | ({"search", "sort", "direction"} if context == "source" else DOCUMENT_REPORT_KEYS)
-    )
-    if any(key not in allowed or len(value) > 500 for key, value in pairs):
+    if context == "drilldown":
+        allowed = DOCUMENT_DRILLDOWN_KEYS
+    elif context == "chart_data":
+        allowed = DOCUMENT_CHART_TABLE_KEYS
+    else:
+        allowed = DOCUMENT_FILTER_KEYS | (
+            {"search", "sort", "direction"} if context == "source" else DOCUMENT_REPORT_KEYS
+        )
+    if any(
+        key not in allowed or len(value) > (40000 if context == "chart_data" and key == "expanded" else 500)
+        for key, value in pairs
+    ):
         return None, (jsonify({"success": False, "message": "Invalid document parameters"}), 400)
 
     values = MultiDict(pairs)
@@ -1565,6 +1827,61 @@ def _validate_document_query(raw_query, context):
                 return None, (jsonify({"success": False, "message": "Invalid chart calculation"}), 400)
             if values.get(f"{chart}_group", "crop" if chart == "chart2" else "product") not in GROUP_COLUMNS:
                 return None, (jsonify({"success": False, "message": "Invalid chart grouping"}), 400)
+    elif context == "chart_data":
+        chart = values.get("chart")
+        measure = values.get("measure")
+        calculation = values.get("calculation")
+        group_by = values.get("group_by")
+        expanded_values = values.getlist("expanded")
+        if chart not in ("1", "2", "3"):
+            return None, (jsonify({"success": False, "message": "Invalid chart selection"}), 400)
+        if measure not in ("cost", "quantity"):
+            return None, (jsonify({"success": False, "message": "Invalid chart measure"}), 400)
+        if calculation not in ("total", "per_hectare"):
+            return None, (jsonify({"success": False, "message": "Invalid chart calculation"}), 400)
+        valid_groups = ({"none"} | set(GROUP_COLUMNS)) if chart == "1" else set(GROUP_COLUMNS)
+        if group_by not in valid_groups:
+            return None, (jsonify({"success": False, "message": "Invalid chart grouping"}), 400)
+        if chart == "1":
+            if values.get("interval") not in ("daily", "weekly", "monthly", "plant_week"):
+                return None, (jsonify({"success": False, "message": "Invalid chart interval"}), 400)
+            if values.get("cumulative", "false").lower() not in ("false", "true", "0", "1"):
+                return None, (jsonify({"success": False, "message": "Invalid cumulative setting"}), 400)
+        elif "interval" in values or "cumulative" in values:
+            return None, (jsonify({"success": False, "message": "Invalid chart table settings"}), 400)
+        if len(expanded_values) > 1:
+            return None, (jsonify({"success": False, "message": "Invalid expanded table state"}), 400)
+        if expanded_values:
+            try:
+                expanded = json.loads(expanded_values[0])
+            except (TypeError, ValueError, RecursionError):
+                return None, (jsonify({"success": False, "message": "Invalid expanded table state"}), 400)
+            if not isinstance(expanded, list) or len(expanded) > 1000:
+                return None, (jsonify({"success": False, "message": "Invalid expanded table state"}), 400)
+            expanded_groups = set()
+            expanded_periods = set()
+            for path in expanded:
+                if not isinstance(path, dict) or type(path.get("level")) is not int:
+                    return None, (jsonify({"success": False, "message": "Invalid expanded table state"}), 400)
+                group_value = path.get("group_value")
+                if not isinstance(group_value, str) or not group_value or len(group_value) > 500:
+                    return None, (jsonify({"success": False, "message": "Invalid expanded table group"}), 400)
+                if path["level"] == 0 and set(path) == {"level", "group_value"}:
+                    if group_value in expanded_groups:
+                        return None, (jsonify({"success": False, "message": "Duplicate expanded table group"}), 400)
+                    expanded_groups.add(group_value)
+                elif chart == "1" and path["level"] == 1 and set(path) == {"level", "group_value", "period"}:
+                    period = path.get("period")
+                    if not isinstance(period, str) or not period or len(period) > 500:
+                        return None, (jsonify({"success": False, "message": "Invalid expanded table period"}), 400)
+                    period_key = (group_value, period)
+                    if period_key in expanded_periods:
+                        return None, (jsonify({"success": False, "message": "Duplicate expanded table period"}), 400)
+                    expanded_periods.add(period_key)
+                else:
+                    return None, (jsonify({"success": False, "message": "Invalid expanded table level"}), 400)
+            if any(group_value not in expanded_groups for group_value, _ in expanded_periods):
+                return None, (jsonify({"success": False, "message": "Expanded period has no expanded group"}), 400)
     else:
         selection, error = _build_drilldown_selection(SimpleNamespace(args=values))
         if error:
@@ -1581,7 +1898,7 @@ def chemical_analysis_document_pdf():
     if not isinstance(payload, dict):
         return jsonify({"success": False, "message": "Invalid PDF request"}), 400
     context = payload.get("context")
-    if context not in ("report", "source", "drilldown"):
+    if context not in ("report", "source", "drilldown", "chart_data"):
         return jsonify({"success": False, "message": "Invalid PDF context"}), 400
     pairs, error = _validate_document_query(payload.get("query"), context)
     if error:
