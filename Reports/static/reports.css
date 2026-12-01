@@ -95,6 +95,10 @@ body.reports-workspace { min-width:320px; min-height:100vh; margin:0; background
 .filter-grid.collapsed { display:none; }
 .button-primary,.button-secondary { border-radius:6px; min-height:36px; padding:8px 12px; border:1px solid var(--input-border); background:var(--container-bg); color:var(--primary-text); text-decoration:none; cursor:pointer; }
 .button-primary { background:var(--button-bg); border-color:var(--button-bg); color:#fff; }
+.button-export-excel { display:inline-flex; align-items:center; justify-content:center; gap:8px; box-sizing:border-box; min-height:36px; padding:8px 12px; border:1px solid #217346; border-radius:6px; background:#217346; color:#fff; font:inherit; font-weight:600; line-height:1; text-decoration:none; cursor:pointer; }
+.button-export-excel:hover { border-color:#185c37; background:#185c37; color:#fff; }
+.button-export-excel:focus-visible { outline:2px solid #217346; outline-offset:2px; }
+.button-export-excel i { color:inherit; font-size:1rem; line-height:1; }
 .document-actions { position:relative; z-index:30; }
 .document-trigger { display:inline-flex; align-items:center; gap:8px; font-weight:600; }
 .document-trigger > i:first-child { color:var(--button-bg); }
@@ -190,7 +194,7 @@ body.reports-workspace { min-width:320px; min-height:100vh; margin:0; background
 .drilldown-status-error { justify-content:flex-start; border:1px solid #ecc8c8; background:#fbf3f3; color:#8b3434; }
 .drilldown-retry { margin-left:auto; padding:5px 10px; border:1px solid currentColor; border-radius:5px; background:transparent; color:inherit; cursor:pointer; }
 .drilldown-table-scroll { flex:1 1 auto; min-height:110px; max-height:none; overflow:auto; }
-.drilldown-table-scroll table { min-width:1080px; width:100%; border-collapse:separate; border-spacing:0; }
+.drilldown-table-scroll table { min-width:820px; width:100%; border-collapse:separate; border-spacing:0; }
 .drilldown-table-scroll thead th { position:sticky; top:0; z-index:2; padding:10px 9px; background:var(--muted-bg); color:var(--secondary-text); font-size:.72rem; font-weight:700; letter-spacing:.025em; text-transform:uppercase; white-space:nowrap; }
 .drilldown-table-scroll tbody td { padding:9px; border-bottom:1px solid var(--table-border); font-size:.82rem; vertical-align:middle; }
 .drilldown-table-scroll tbody tr:hover { background:var(--muted-bg); }
@@ -205,7 +209,7 @@ body.reports-workspace { min-width:320px; min-height:100vh; margin:0; background
 @keyframes skeleton { to { background-position:-200% 0; } }
 @media (max-width: 1000px) { .kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.charts-grid { grid-template-columns:1fr; }.chart-wide { grid-column:auto; } }
 @media (max-width: 700px) { .chart-controls { flex-wrap:wrap; }.interval-selector { max-width:100%; }.interval-option { flex:1 1 auto; }.drilldown-backdrop { padding:8px; }.drilldown-modal { width:100%; height:92vh; max-height:94vh; padding:12px; gap:8px; }.drilldown-header { align-items:flex-start; }.drilldown-header h2 { font-size:1.05rem; }.drilldown-header-actions .button-secondary { min-height:34px; padding:6px 8px; font-size:.78rem; }.drilldown-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }.drilldown-metric-highlight strong { font-size:1rem; }.drilldown-table-scroll { min-height:80px; }.drilldown-footer { gap:6px; }.drilldown-footer .button-secondary { min-height:32px; padding:6px 8px; font-size:.78rem; } }
-@media (max-width: 600px) { .reports-page { padding:12px; }.reports-heading { align-items:flex-start; flex-direction:column; gap:8px; }.reports-heading-actions { width:100%; justify-content:flex-start; }.filter-grid { gap:7px; }.filter-grid .date-filter { flex:1 1 130px; }.filter-slicer { flex:1 1 135px; }.filter-slicer-product { flex-basis:100%; }.slicer-dropdown { width:min(240px,calc(100vw - 48px)); }.kpi-grid { grid-template-columns:1fr; }.chart-card-header { flex-direction:column; }.chart-controls { width:100%; }.chart-controls select { flex:1; }.source-toolbar { justify-content:stretch; }.source-toolbar input { flex:1; }.filter-actions { margin-left:auto; }.filter-collapse { max-width:none; }.drilldown-header { gap:6px; }.drilldown-header-actions { gap:5px; }.drilldown-header-actions .button-secondary { font-size:0; }.drilldown-header-actions .button-secondary i { font-size:.9rem; }.drilldown-summary { grid-template-columns:1fr 1fr; }.drilldown-table-scroll table { min-width:1080px; } }
+@media (max-width: 600px) { .reports-page { padding:12px; }.reports-heading { align-items:flex-start; flex-direction:column; gap:8px; }.reports-heading-actions { width:100%; justify-content:flex-start; }.filter-grid { gap:7px; }.filter-grid .date-filter { flex:1 1 130px; }.filter-slicer { flex:1 1 135px; }.filter-slicer-product { flex-basis:100%; }.slicer-dropdown { width:min(240px,calc(100vw - 48px)); }.kpi-grid { grid-template-columns:1fr; }.chart-card-header { flex-direction:column; }.chart-controls { width:100%; }.chart-controls select { flex:1; }.source-toolbar { justify-content:stretch; }.source-toolbar input { flex:1; }.filter-actions { margin-left:auto; }.filter-collapse { max-width:none; }.drilldown-header { gap:6px; }.drilldown-header-actions { gap:5px; }.drilldown-header-actions .button-secondary { font-size:0; }.drilldown-header-actions .button-secondary i { font-size:.9rem; }.drilldown-summary { grid-template-columns:1fr 1fr; }.drilldown-table-scroll table { min-width:820px; } }
 @media (max-width: 600px) { .drilldown-header-actions .document-trigger { min-height:34px; padding:6px 7px; gap:4px; font-size:.76rem !important; }.drilldown-header-actions .document-trigger span { display:inline; }.drilldown-header-actions .document-chevron { font-size:.62rem; } }
 @media (max-width: 1240px) and (min-width: 1025px) { .charts-grid { grid-template-columns:1fr; }.chart-wide { grid-column:auto; } }
 @media (max-width: 1240px) and (min-width: 1001px) {
@@ -366,20 +370,15 @@ body.reports-workspace { min-width:320px; min-height:100vh; margin:0; background
   .source-table td:nth-child(10),.source-table th:nth-child(10) { width:7%; text-align:right; }
   .source-table td:nth-child(11),.source-table th:nth-child(11) { width:6%; text-align:right; }
   .source-table td:nth-child(12),.source-table th:nth-child(12) { width:13%; }
-  .drilldown-table-scroll th:nth-child(1),.drilldown-table-scroll td:nth-child(1) { width:7%; }
-  .drilldown-table-scroll th:nth-child(2),.drilldown-table-scroll td:nth-child(2) { width:8%; }
-  .drilldown-table-scroll th:nth-child(3),.drilldown-table-scroll td:nth-child(3) { width:8%; }
-  .drilldown-table-scroll th:nth-child(4),.drilldown-table-scroll td:nth-child(4) { width:7%; }
-  .drilldown-table-scroll th:nth-child(5),.drilldown-table-scroll td:nth-child(5) { width:7%; }
+  .drilldown-table-scroll th:nth-child(1),.drilldown-table-scroll td:nth-child(1) { width:8%; }
+  .drilldown-table-scroll th:nth-child(2),.drilldown-table-scroll td:nth-child(2) { width:18%; }
+  .drilldown-table-scroll th:nth-child(3),.drilldown-table-scroll td:nth-child(3) { width:28%; }
+  .drilldown-table-scroll th:nth-child(4),.drilldown-table-scroll td:nth-child(4) { width:10%; }
+  .drilldown-table-scroll th:nth-child(5),.drilldown-table-scroll td:nth-child(5) { width:12%; }
   .drilldown-table-scroll th:nth-child(6),.drilldown-table-scroll td:nth-child(6) { width:12%; }
-  .drilldown-table-scroll th:nth-child(7),.drilldown-table-scroll td:nth-child(7) { width:11%; }
-  .drilldown-table-scroll th:nth-child(8),.drilldown-table-scroll td:nth-child(8) { width:7%; }
-  .drilldown-table-scroll th:nth-child(9),.drilldown-table-scroll td:nth-child(9) { width:7%; }
-  .drilldown-table-scroll th:nth-child(10),.drilldown-table-scroll td:nth-child(10) { width:7%; }
-  .drilldown-table-scroll th:nth-child(11),.drilldown-table-scroll td:nth-child(11) { width:6%; }
-  .drilldown-table-scroll th:nth-child(12),.drilldown-table-scroll td:nth-child(12) { width:13%; }
+  .drilldown-table-scroll th:nth-child(7),.drilldown-table-scroll td:nth-child(7) { width:12%; }
   .source-table td:nth-child(9),.source-table td:nth-child(10),.source-table td:nth-child(11),
-  .drilldown-table-scroll td:nth-child(8),.drilldown-table-scroll td:nth-child(9),.drilldown-table-scroll td:nth-child(10) {
+  .drilldown-table-scroll td:nth-child(4),.drilldown-table-scroll td:nth-child(5),.drilldown-table-scroll td:nth-child(6) {
    text-align:right; font-variant-numeric:tabular-nums;
   }
   body[data-document-context="drilldown"] .drilldown-backdrop.open {
