@@ -1020,7 +1020,7 @@
       [
         row.tx_date ? String(row.tx_date).slice(0,10) : "-", row.farm || "-", row.project || "-", row.crop || "-", row.variety || "-",
         row.group || "-", row.product || "-", row.ingredient || "-", FermeReports.formatNumber(row.quantity) + " " + (row.unit || ""),
-        FermeReports.formatCurrency(row.cost), row.spray_hectares == null ? "-" : FermeReports.formatNumber(row.spray_hectares)
+        FermeReports.formatCurrency(row.cost), row.block_season_hectares == null ? "-" : FermeReports.formatNumber(row.block_season_hectares)
       ].forEach(value => {
         const td = document.createElement("td");
         td.textContent = value;
@@ -1207,7 +1207,7 @@
     document.getElementById("drilldownSummary").innerHTML =
       '<div class="drilldown-metric-skeleton"></div>'.repeat(4);
     document.getElementById("drilldownRows").innerHTML =
-      '<tr class="drilldown-row-skeleton"><td colspan="12"><span></span></td></tr>'.repeat(5);
+      '<tr class="drilldown-row-skeleton"><td colspan="7"><span></span></td></tr>'.repeat(5);
     document.getElementById("drilldownModal").setAttribute("aria-busy", "true");
     setDrilldownState("loading", "Loading transactions…", false);
     document.getElementById("drilldownPage").textContent = "";
@@ -1222,16 +1222,11 @@
       const tr = document.createElement("tr");
       const cells = [
         {value: row.tx_date ? String(row.tx_date).slice(0, 10) : "-"},
-        {value: row.farm || "-"},
         {value: row.project || "-"},
-        {value: row.crop || "-"},
-        {value: row.variety || "-"},
         {value: row.product || "-", className: "drilldown-product-cell"},
-        {value: row.ingredient || "-"},
         {value: row.quantity == null ? "-" : FermeReports.formatNumber(row.quantity) + (row.unit ? " " + row.unit : ""), className: "drilldown-numeric-cell"},
         {value: row.unit_cost == null ? "-" : FermeReports.formatCurrency(row.unit_cost), className: "drilldown-numeric-cell"},
-        {value: row.cost == null ? "-" : FermeReports.formatCurrency(row.cost), className: "drilldown-numeric-cell"},
-        {value: row.spray_header_no || "-"}
+        {value: row.cost == null ? "-" : FermeReports.formatCurrency(row.cost), className: "drilldown-numeric-cell"}
       ];
       cells.forEach(value => {
         const td = document.createElement("td");
@@ -1244,10 +1239,10 @@
         const link = document.createElement("a");
         link.href = row.spray_link;
         link.innerHTML = '<i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i> ';
-        link.appendChild(document.createTextNode(row.spray_header_no || "View instruction"));
+        link.appendChild(document.createTextNode("View instruction"));
         instructionCell.appendChild(link);
       } else {
-        instructionCell.textContent = row.spray_header_no || "-";
+        instructionCell.textContent = "-";
       }
       tr.appendChild(instructionCell);
       tbody.appendChild(tr);

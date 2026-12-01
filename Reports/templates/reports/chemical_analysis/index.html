@@ -220,7 +220,7 @@
   <section id="sourceTab" class="tab-panel">
     <div class="source-toolbar">
       <input type="search" id="sourceSearch" placeholder="Search source data">
-      <a class="button-secondary" id="exportExcel" href="/reports/api/chemical-analysis/export">Export Excel</a>
+      <a class="button-export-excel" id="exportExcel" href="/reports/api/chemical-analysis/export"><i class="fas fa-file-excel" aria-hidden="true"></i><span>Export Excel</span></a>
     </div>
     <div class="table-loading" id="sourceLoading">Loading...</div>
     <div class="table-scroll">
@@ -229,7 +229,7 @@
           <th data-sort="tx_date">Date</th><th data-sort="farm">Farm</th><th data-sort="project">Project</th>
           <th data-sort="crop">Crop</th><th data-sort="variety">Variety</th><th data-sort="group">Group</th>
           <th data-sort="product">Product</th><th data-sort="ingredient">Active ingredient</th>
-          <th data-sort="quantity">Quantity</th><th data-sort="cost">Cost</th><th>Hectares</th><th>Spray instruction</th>
+          <th data-sort="quantity">Quantity</th><th data-sort="cost">Cost</th><th>Block Season hectares</th><th>Spray instruction</th>
         </tr></thead>
         <tbody id="sourceRows"></tbody>
       </table>
@@ -279,7 +279,7 @@
         <p id="drilldownMeta"></p>
       </div>
       <div class="drilldown-header-actions">
-        <button type="button" class="button-secondary" id="drilldownExport"><i class="fas fa-file-excel"></i> Export Excel</button>
+        <button type="button" class="button-export-excel" id="drilldownExport"><i class="fas fa-file-excel" aria-hidden="true"></i><span>Export Excel</span></button>
         <button type="button" class="drilldown-close" data-close-drilldown aria-label="Close dialog"><i class="fas fa-times" aria-hidden="true"></i></button>
       </div>
     </header>
@@ -295,8 +295,8 @@
     <div class="table-scroll drilldown-table-scroll">
       <table class="fs-table">
         <thead><tr>
-          <th>Date</th><th>Farm</th><th>Project</th><th>Crop</th><th>Variety</th><th>Product</th>
-          <th>Active ingredient</th><th>Quantity</th><th>Unit cost</th><th>Total cost</th><th>Spray no.</th><th>Spray instruction</th>
+          <th>Date</th><th>Project</th><th>Product</th><th>Quantity</th>
+          <th>Unit cost</th><th>Total cost</th><th>Spray instruction</th>
         </tr></thead>
         <tbody id="drilldownRows"></tbody>
       </table>

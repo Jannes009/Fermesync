@@ -646,7 +646,7 @@ SOURCE_SELECT = """
     COALESCE(C.UnitCode, 'Unknown') AS UnitCode,
     C.UnitCost, C.TotalCost,
     C.WarehouseID, C.WeekNo, C.IdSprayH, C.SprayHNo,
-    C.AccountLink, C.SprayPHa, C.SprayPBlockSeasonId, C.BSHa, C.BSSeasonYear
+    C.AccountLink, C.SprayPBlockSeasonId, C.BSHa, C.BSSeasonYear
 """
 
 
@@ -722,9 +722,6 @@ def chemical_analysis_source_data():
         )
         rows = []
         for row in cursor.fetchall():
-            spray_hectares = None
-            if row.SprayPHa is not None:
-                spray_hectares = float(row.SprayPHa)
             spray_id = int(row.IdSprayH) if row.IdSprayH is not None else None
             spray_link = (
                 url_for("agri.spray_execution_page", spray_id=spray_id)
@@ -754,7 +751,6 @@ def chemical_analysis_source_data():
                 "spray_header_no": row.SprayHNo,
                 "spray_link": spray_link,
                 "account_link": row.AccountLink,
-                "spray_hectares": spray_hectares,
                 "block_season_id": int(row.SprayPBlockSeasonId) if row.SprayPBlockSeasonId is not None else None,
                 "block_season_hectares": float(row.BSHa) if row.BSHa is not None else None,
                 "season_year": int(row.BSSeasonYear) if row.BSSeasonYear is not None else None,
@@ -831,7 +827,7 @@ def chemical_analysis_export():
             "Transaction Date", "Timestamp", "User", "Farm", "Project", "Crop", "Variety",
             "Group", "Product Type", "Stock Code", "Product", "Active Ingredient",
             "Quantity", "Unit", "Unit Cost", "Total Cost", "Warehouse ID", "Spray Week",
-            "Spray Header ID", "Spray Header No", "Account Link", "Spray Hectares",
+            "Spray Header ID", "Spray Header No", "Account Link",
             "Block Season ID", "Block Season Hectares", "Season",
         ]
         sheet.append(headings)
@@ -845,15 +841,13 @@ def chemical_analysis_export():
                 row.StkCrpType, row.ProductCode, row.ProductDescription, row.ChemActIngredient,
                 -float(row.Qty or 0), row.UnitCode, float(row.UnitCost or 0),
                 -float(row.TotalCost or 0), row.WarehouseID, row.WeekNo,
-                row.IdSprayH, row.SprayHNo, row.AccountLink,
-                float(row.SprayPHa) if row.SprayPHa is not None else None,
-                row.SprayPBlockSeasonId,
+                row.IdSprayH, row.SprayHNo, row.AccountLink, row.SprayPBlockSeasonId,
                 float(row.BSHa) if row.BSHa is not None else None,
                 row.BSSeasonYear,
             ])
 
         for index, width in enumerate([14, 20, 16, 18, 24, 16, 18, 16, 16, 16, 28, 32,
-                                       12, 10, 12, 14, 12, 12, 14, 16, 12, 14], start=1):
+                                       12, 10, 12, 14, 12, 12, 14, 16, 12, 14, 16, 18, 10], start=1):
             sheet.column_dimensions[get_column_letter(index)].width = width
 
         output = BytesIO()
@@ -1391,7 +1385,7 @@ def chemical_analysis_chart_table():
                    C.CropDescription, C.VarietyDescription, C.GroupDescription,
                    C.StkCrpType, C.ProductCode, C.ProductDescription,
                    C.ChemActIngredient, C.Qty, COALESCE(C.UnitCode, 'Unknown') AS UnitCode,
-                   C.TotalCost, C.IdSprayH, C.SprayHNo, C.SprayPHa,
+                   C.TotalCost, C.IdSprayH, C.SprayHNo,
                    C.SprayPBlockSeasonId, C.BSHa, C.BSSeasonYear,
                    {key_expression} AS GroupKey,
                    {time_expression if chart == '1' else 'CAST(NULL AS varchar(32))'} AS Period
@@ -1422,7 +1416,6 @@ def chemical_analysis_chart_table():
                 "unit": row.UnitCode,
                 "cost": -float(row.TotalCost or 0),
                 "spray_header_no": row.SprayHNo,
-                "spray_hectares": float(row.SprayPHa) if row.SprayPHa is not None else None,
                 "block_season_id": int(row.SprayPBlockSeasonId) if row.SprayPBlockSeasonId is not None else None,
                 "block_season_hectares": float(row.BSHa) if row.BSHa is not None else None,
                 "season_year": int(row.BSSeasonYear) if row.BSSeasonYear is not None else None,
@@ -1548,7 +1541,7 @@ def chemical_analysis_drilldown():
                    C.GroupDescription, C.StkCrpType, C.ProductCode,
                    C.ProductDescription, C.ChemActIngredient, C.Qty,
                    COALESCE(C.UnitCode, 'Unknown') AS UnitCode, C.UnitCost,
-                   C.TotalCost, C.IdSprayH, C.SprayHNo, C.SprayPHa,
+                   C.TotalCost, C.IdSprayH, C.SprayHNo,
                    C.SprayPBlockSeasonId, C.BSHa, C.BSSeasonYear
             {BASE_FROM}
             WHERE {combined_where}
@@ -1580,7 +1573,6 @@ def chemical_analysis_drilldown():
                 "cost": -float(row.TotalCost or 0),
                 "spray_header_id": spray_id,
                 "spray_header_no": row.SprayHNo,
-                "spray_hectares": float(row.SprayPHa) if row.SprayPHa is not None else None,
                 "block_season_id": int(row.SprayPBlockSeasonId) if row.SprayPBlockSeasonId is not None else None,
                 "block_season_hectares": float(row.BSHa) if row.BSHa is not None else None,
                 "season_year": int(row.BSSeasonYear) if row.BSSeasonYear is not None else None,
@@ -1786,7 +1778,7 @@ def chemical_analysis_drilldown_export():
             "Transaction Date", "Timestamp", "User", "Farm", "Project", "Crop",
             "Variety", "Group", "Product Type", "Stock Code", "Product",
             "Active Ingredient", "Quantity", "Unit", "Unit Cost", "Total Cost",
-            "Spray Number", "Spray Instruction", "Account Link", "Spray Hectares",
+            "Spray Number", "Spray Instruction", "Account Link",
             "Block Season ID", "Block Season Hectares", "Season",
         ])
         for cell in sheet[1]:
@@ -1803,8 +1795,7 @@ def chemical_analysis_drilldown_export():
                 row.SprayHNo,
                 url_for("agri.spray_execution_page", spray_id=row.IdSprayH)
                 if row.IdSprayH is not None and can_view_spray else None,
-                row.AccountLink, float(row.SprayPHa) if row.SprayPHa is not None else None,
-                row.SprayPBlockSeasonId,
+                row.AccountLink, row.SprayPBlockSeasonId,
                 float(row.BSHa) if row.BSHa is not None else None,
                 row.BSSeasonYear,
             ])
