@@ -1,7 +1,7 @@
 (function () {
   const globalFilters = {
     start_date: "", end_date: "", farm: [], project: [], crop: [], variety: [],
-    group: [], product_type: [], product: []
+    group: [], product_type: [], product: [], season: []
   };
   const documentLocationParams = new URLSearchParams(window.location.search);
   const documentContext = documentLocationParams.get("print_context");
@@ -40,7 +40,8 @@
     variety: "varietyOptions",
     group: "groupOptions",
     product_type: "productTypeOptions",
-    product: "productOptions"
+    product: "productOptions",
+    season: "seasonOptions"
   };
 
   function generatedCategoryColor(index) {
@@ -232,6 +233,7 @@
       populateFilter("group", data.groups);
       populateFilter("product_type", data.product_types);
       populateFilter("product", data.products);
+      populateFilter("season", data.seasons || []);
       return true;
     } catch (error) {
       console.error(error);
@@ -394,8 +396,9 @@
   function applyPieChart(data) {
     const canvasId = "chart3";
     const empty = document.getElementById("chart3Empty");
-    empty.textContent = data.limited ? data.message : (data.items && data.items.length ? "" : "No data for the selected filters.");
-    if (!data.items || !data.items.length) {
+    const items = Array.isArray(data.items) ? data.items : [];
+    empty.textContent = data.limited ? data.message : (items.length ? "" : "No data for the selected filters.");
+    if (!items.length) {
       if (charts.chart3) {
         charts.chart3.data.labels = [];
         charts.chart3.data.datasets = [];
@@ -405,20 +408,20 @@
     }
     const groupBy = document.getElementById("chart3Group").value;
     const measure = document.getElementById("chart3Measure").value;
-    registerCategoryColors(groupBy, data.items.map(item => ({id: item.selection_value})));
+    registerCategoryColors(groupBy, items.map(item => ({id: item.selection_value})));
     const chartData = {
-      labels: data.items.map(item => item.label),
+      labels: items.map(item => String(item.label)),
       datasets: [{
         label: measure === "cost" ? "Cost" : "Quantity",
-        data: data.items.map(item => item.value),
-        backgroundColor: data.items.map(item => categoryColor(groupBy, item.selection_value)),
+        data: items.map(item => item.value != null && Number.isFinite(Number(item.value)) ? Number(item.value) : null),
+        backgroundColor: items.map(item => categoryColor(groupBy, item.selection_value)),
         borderColor: "#ffffff",
         borderWidth: 2
       }]
     };
     const onClick = (event, elements) => {
       if (!elements.length) return;
-      openDrilldown(3, data.items[elements[0].index], null, null);
+      openDrilldown(3, items[elements[0].index], null, null);
     };
     if (charts[canvasId]) {
       charts[canvasId].data = chartData;

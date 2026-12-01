@@ -64,6 +64,10 @@
     <div class="filter-grid" id="filterGrid">
       <label class="date-filter"><span>Start date</span><input type="date" id="startDate"></label>
       <label class="date-filter"><span>End date</span><input type="date" id="endDate"></label>
+      <div class="filter-slicer" data-filter="season">
+        <button type="button" class="slicer-trigger"><span>Season</span><span class="slicer-count"></span><i class="fas fa-chevron-down"></i></button>
+        <div class="slicer-dropdown"><input class="slicer-search" type="search" placeholder="Search seasons"><div class="slicer-options" id="seasonOptions"></div></div>
+      </div>
       <div class="filter-slicer" data-filter="farm">
         <button type="button" class="slicer-trigger"><span>Farm</span><span class="slicer-count"></span><i class="fas fa-chevron-down"></i></button>
         <div class="slicer-dropdown"><input class="slicer-search" type="search" placeholder="Search farms"><div class="slicer-options" id="farmOptions"></div></div>
@@ -142,6 +146,7 @@
             <button type="button" class="group-tile" data-target="chart1Group" data-value="farm" aria-pressed="false"><i class="fas fa-tractor"></i><span>Farm</span></button>
             <button type="button" class="group-tile" data-target="chart1Group" data-value="project" aria-pressed="false"><i class="fas fa-project-diagram"></i><span>Project</span></button>
             <button type="button" class="group-tile" data-target="chart1Group" data-value="crop" aria-pressed="false"><i class="fas fa-seedling"></i><span>Crop</span></button>
+            <button type="button" class="group-tile" data-target="chart1Group" data-value="season" aria-pressed="false"><i class="fas fa-calendar-alt"></i><span>Season</span></button>
             <button type="button" class="group-tile" data-target="chart1Group" data-value="variety" aria-pressed="false"><i class="fas fa-leaf"></i><span>Variety</span></button>
             <button type="button" class="group-tile" data-target="chart1Group" data-value="group" aria-pressed="false"><i class="fas fa-layer-group"></i><span>Group</span></button>
             <button type="button" class="group-tile" data-target="chart1Group" data-value="product_type" aria-pressed="false"><i class="fas fa-tags"></i><span>Product type</span></button>
@@ -170,6 +175,7 @@
             <button type="button" class="group-tile" data-target="chart2Group" data-value="farm" aria-pressed="false"><i class="fas fa-tractor"></i><span>Farm</span></button>
             <button type="button" class="group-tile" data-target="chart2Group" data-value="project" aria-pressed="false"><i class="fas fa-project-diagram"></i><span>Project</span></button>
             <button type="button" class="group-tile active" data-target="chart2Group" data-value="crop" aria-pressed="true"><i class="fas fa-seedling"></i><span>Crop</span></button>
+            <button type="button" class="group-tile" data-target="chart2Group" data-value="season" aria-pressed="false"><i class="fas fa-calendar-alt"></i><span>Season</span></button>
             <button type="button" class="group-tile" data-target="chart2Group" data-value="variety" aria-pressed="false"><i class="fas fa-leaf"></i><span>Variety</span></button>
             <button type="button" class="group-tile" data-target="chart2Group" data-value="group" aria-pressed="false"><i class="fas fa-layer-group"></i><span>Group</span></button>
             <button type="button" class="group-tile" data-target="chart2Group" data-value="product_type" aria-pressed="false"><i class="fas fa-tags"></i><span>Product type</span></button>
@@ -203,6 +209,7 @@
             <button type="button" class="group-tile" data-target="chart3Group" data-value="group" aria-pressed="false"><i class="fas fa-layer-group"></i><span>Group</span></button>
             <button type="button" class="group-tile" data-target="chart3Group" data-value="product_type" aria-pressed="false"><i class="fas fa-tags"></i><span>Product type</span></button>
             <button type="button" class="group-tile active" data-target="chart3Group" data-value="product" aria-pressed="true"><i class="fas fa-flask"></i><span>Product</span></button>
+            <button type="button" class="group-tile" data-target="chart3Group" data-value="season" aria-pressed="false"><i class="fas fa-calendar-alt"></i><span>Season</span></button>
             <button type="button" class="group-tile" data-target="chart3Group" data-value="active_ingredient" aria-pressed="false"><i class="fas fa-vial"></i><span>Active ingredient</span></button>
           </div>
         </div>

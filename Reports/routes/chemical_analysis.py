@@ -32,6 +32,7 @@ GROUP_COLUMNS = {
     "product_type": "C.StkCrpType",
     "product": "COALESCE(C.ProductDescription, CONCAT('Stock ', C.AccountLink))",
     "active_ingredient": "COALESCE(C.ChemActIngredient, 'Not specified')",
+    "season": "CONVERT(varchar(20), C.BSSeasonYear)",
 }
 
 GROUP_KEY_COLUMNS = {
@@ -43,6 +44,7 @@ GROUP_KEY_COLUMNS = {
     "product_type": "COALESCE(C.StkCrpType, 'Not specified')",
     "product": "COALESCE(C.AccountLink, -1)",
     "active_ingredient": "COALESCE(C.ChemActIngredient, 'Not specified')",
+    "season": "COALESCE(C.BSSeasonYear, -1)",
 }
 PLANT_WEEK_EXPRESSION = """
     CASE WHEN C.TxDate >= C.BSPlantDate
@@ -55,7 +57,7 @@ DRILLDOWN_GROUP_COLUMNS = {
     **GROUP_KEY_COLUMNS,
 }
 
-NUMERIC_GROUPS = {"project", "crop", "product"}
+NUMERIC_GROUPS = {"project", "crop", "product", "season"}
 MAX_DOCUMENT_RECORDS = 50000
 
 
@@ -148,6 +150,7 @@ def _get_filters(request_object):
         "group": _safe_int_values(_multi_value(request_object, "group")),
         "product_type": _multi_value(request_object, "product_type"),
         "product": _safe_int_values(_multi_value(request_object, "product")),
+        "season": _safe_int_values(_multi_value(request_object, "season")),
     }
 
 
@@ -197,6 +200,10 @@ def _build_filter_sql(filters, include_date=True):
         placeholders = ",".join("?" for _ in filters["product"])
         clauses.append(f"C.AccountLink IN ({placeholders})")
         params.extend(filters["product"])
+    if filters["season"]:
+        placeholders = ",".join("?" for _ in filters["season"])
+        clauses.append(f"C.BSSeasonYear IN ({placeholders})")
+        params.extend(filters["season"])
 
     return (" AND ".join(clauses) if clauses else "1 = 1"), params
 
@@ -208,66 +215,95 @@ LEFT JOIN cmn._uvProject P ON P.ProjectLink = C.Project
 
 
 def _grouped_metrics(cursor, where, params, value_expression, key_expression,
-                     label_expression, per_hectare=False, period_expression=None):
+                     label_expression, per_hectare=False, period_expression=None, cumulative=False,
+                     quantity=False):
     period_select = f"{period_expression} AS Period," if period_expression else ""
-    period_group = "Period," if period_expression else ""
-    period_key_select = "Period," if period_expression else ""
-    period_join = "A.Period=H.Period AND " if period_expression else ""
-    output_period = "A.Period," if period_expression else ""
-    value_order = (
-        "CASE WHEN H.TotalHectares > 0 THEN A.TotalValue / H.TotalHectares END DESC"
-        if per_hectare else "A.TotalValue DESC"
-    )
+    unit_expression = "COALESCE(C.UnitCode, 'Unknown')"
+    if quantity:
+        category_key = f"CONCAT(CAST({key_expression} AS varchar(255)), '||', {unit_expression})"
+        category_label = f"CONCAT({label_expression}, ' (', {unit_expression}, ')')"
+    else:
+        category_key = key_expression
+        category_label = label_expression
     cursor.execute(
         f"""
         WITH Filtered AS (
             SELECT {period_select}
-                   {key_expression} AS CategoryKey,
-                   {label_expression} AS Category,
-                   C.Project, C.IdSprayH, C.SprayPHa,
+                   {category_key} AS CategoryKey,
+                   {category_label} AS Category,
+                   C.SprayPBlockSeasonId, C.BSHa,
                    COALESCE({value_expression},0) AS Amount
             {BASE_FROM}
             WHERE {where}
-        ),
-        Amounts AS (
-            SELECT {period_key_select}CategoryKey, MAX(Category) AS Category,
-                   SUM(Amount) AS TotalValue
-            FROM Filtered
-            GROUP BY {period_group}CategoryKey
-        ),
-        HectareCombos AS (
-            SELECT {period_key_select}CategoryKey, Project, IdSprayH,
-                   MAX(SprayPHa) AS Hectares
-            FROM Filtered
-            WHERE Project IS NOT NULL AND IdSprayH IS NOT NULL
-              AND SprayPHa IS NOT NULL AND SprayPHa > 0
-            GROUP BY {period_group}CategoryKey, Project, IdSprayH
-        ),
-        Hectares AS (
-            SELECT {period_key_select}CategoryKey, SUM(Hectares) AS TotalHectares
-            FROM HectareCombos
-            GROUP BY {period_group}CategoryKey
         )
-        SELECT {output_period}A.CategoryKey,
-               A.Category, A.TotalValue, H.TotalHectares
-        FROM Amounts A
-        LEFT JOIN Hectares H ON {period_join}A.CategoryKey=H.CategoryKey
-        ORDER BY { "A.Period, " if period_expression else "" }{value_order}
+        SELECT *
+        FROM Filtered
         """,
         tuple(params),
     )
+    raw_rows = cursor.fetchall()
+    amount_totals = {}
+    label_totals = {}
+    period_hectares = {}
+    for row in raw_rows:
+        period = row.Period if period_expression else None
+        key = str(row.CategoryKey)
+        label_totals[key] = row.Category
+        amount_key = (period, key)
+        amount_totals[amount_key] = amount_totals.get(amount_key, 0) + float(row.Amount or 0)
+        block_key = (period, key)
+        block_id = row.SprayPBlockSeasonId
+        if block_id is not None and row.BSHa is not None and float(row.BSHa) > 0:
+            hectares_by_block = period_hectares.setdefault(block_key, {})
+            hectares_by_block.setdefault(int(block_id), float(row.BSHa))
+
+    period_values = sorted(
+        {period for period, _ in amount_totals if period is not None},
+        key=lambda value: int(value) if isinstance(value, (int, float)) else str(value),
+    ) if period_expression else [None]
+
+    category_keys = set(key for _, key in amount_totals)
     results = []
-    for row in cursor.fetchall():
-        value = row.TotalValue or 0
-        if per_hectare:
-            value = (float(value) / float(row.TotalHectares)) if row.TotalHectares and row.TotalHectares > 0 else None
-        results.append({
-            "period": row.Period if period_expression else None,
-            "key": row.CategoryKey,
-            "label": row.Category if row.Category is not None else "Not specified",
-            "value": float(value) if value is not None else None,
-            "hectares": float(row.TotalHectares) if row.TotalHectares is not None else None,
-        })
+    for key in category_keys:
+        cumulative_amount = 0
+        cumulative_blocks = {}
+        for period in period_values:
+            amount = amount_totals.get((period, key), 0)
+            if cumulative:
+                cumulative_amount += amount
+            else:
+                cumulative_amount = amount
+
+            if period_expression:
+                if cumulative and per_hectare:
+                    for block_id, block_hectares in period_hectares.get((period, key), {}).items():
+                        cumulative_blocks[block_id] = block_hectares
+                hectares = period_hectares.get((period, key), {})
+                if cumulative and per_hectare:
+                    hectares = cumulative_blocks
+                total_hectares = sum(hectares.values()) if hectares else None
+            else:
+                hectares = {}
+                for block_id, block_hectares in (
+                    (row.SprayPBlockSeasonId, row.BSHa) for row in raw_rows
+                    if str(row.CategoryKey) == key
+                    and row.SprayPBlockSeasonId is not None
+                    and row.BSHa is not None
+                    and float(row.BSHa) > 0
+                ):
+                    hectares[int(block_id)] = float(block_hectares)
+                total_hectares = sum(hectares.values()) if hectares else None
+
+            value = (cumulative_amount / total_hectares) if per_hectare and total_hectares else (
+                cumulative_amount if not per_hectare else None
+            )
+            results.append({
+                "period": period,
+                "key": key,
+                "label": label_totals.get(key, "Not specified"),
+                "value": float(value) if value is not None else None,
+                "hectares": float(total_hectares) if total_hectares is not None else None,
+            })
     return results
 
 
@@ -280,7 +316,7 @@ def _chart1_datasets(rows, periods, grouped, cumulative=False):
         return [{
             "label": "Overall",
             "selection_value": None,
-            "data": _cumulative_values(values) if cumulative else values,
+            "data": values,
         }]
 
     categories = {}
@@ -299,7 +335,7 @@ def _chart1_datasets(rows, periods, grouped, cumulative=False):
         datasets.append({
             "label": categories[key],
             "selection_value": str(key),
-            "data": _cumulative_values(values) if cumulative else values,
+            "data": values,
         })
     return datasets
 
@@ -514,6 +550,17 @@ def chemical_analysis_filters():
 
         cursor.execute(
             f"""
+            SELECT DISTINCT C.BSSeasonYear AS Id
+            {BASE_FROM}
+            WHERE {where} AND C.BSSeasonYear IS NOT NULL
+            ORDER BY C.BSSeasonYear
+            """,
+            tuple(params),
+        )
+        seasons = [{"id": int(row.Id), "label": str(row.Id)} for row in cursor.fetchall()]
+
+        cursor.execute(
+            f"""
             SELECT DISTINCT C.VarietyDescription AS Id, C.VarietyDescription AS Label
             {BASE_FROM}
             WHERE {where} AND C.VarietyDescription IS NOT NULL
@@ -563,6 +610,7 @@ def chemical_analysis_filters():
                 for value in distinct("C.StkCrpType")
             ],
             "products": products,
+            "seasons": seasons,
         })
     except Exception as ex:
         print("Chemical analysis filters error:", ex)
@@ -598,7 +646,7 @@ SOURCE_SELECT = """
     COALESCE(C.UnitCode, 'Unknown') AS UnitCode,
     C.UnitCost, C.TotalCost,
     C.WarehouseID, C.WeekNo, C.IdSprayH, C.SprayHNo,
-    C.AccountLink, C.SprayPHa
+    C.AccountLink, C.SprayPHa, C.SprayPBlockSeasonId, C.BSHa, C.BSSeasonYear
 """
 
 
@@ -707,6 +755,9 @@ def chemical_analysis_source_data():
                 "spray_link": spray_link,
                 "account_link": row.AccountLink,
                 "spray_hectares": spray_hectares,
+                "block_season_id": int(row.SprayPBlockSeasonId) if row.SprayPBlockSeasonId is not None else None,
+                "block_season_hectares": float(row.BSHa) if row.BSHa is not None else None,
+                "season_year": int(row.BSSeasonYear) if row.BSSeasonYear is not None else None,
             })
 
         return jsonify({
@@ -781,6 +832,7 @@ def chemical_analysis_export():
             "Group", "Product Type", "Stock Code", "Product", "Active Ingredient",
             "Quantity", "Unit", "Unit Cost", "Total Cost", "Warehouse ID", "Spray Week",
             "Spray Header ID", "Spray Header No", "Account Link", "Spray Hectares",
+            "Block Season ID", "Block Season Hectares", "Season",
         ]
         sheet.append(headings)
         for cell in sheet[1]:
@@ -795,6 +847,9 @@ def chemical_analysis_export():
                 -float(row.TotalCost or 0), row.WarehouseID, row.WeekNo,
                 row.IdSprayH, row.SprayHNo, row.AccountLink,
                 float(row.SprayPHa) if row.SprayPHa is not None else None,
+                row.SprayPBlockSeasonId,
+                float(row.BSHa) if row.BSHa is not None else None,
+                row.BSSeasonYear,
             ])
 
         for index, width in enumerate([14, 20, 16, 18, 24, 16, 18, 16, 16, 16, 28, 32,
@@ -852,12 +907,12 @@ def chemical_analysis_dashboard():
         cursor.execute(
             f"""
             WITH Hectares AS (
-                SELECT DISTINCT C.IdSprayH,C.Project,C.SprayPHa
+                SELECT DISTINCT C.SprayPBlockSeasonId, C.BSHa
                 {BASE_FROM}
-                WHERE {where} AND C.IdSprayH IS NOT NULL
-                  AND C.SprayPHa IS NOT NULL AND C.SprayPHa>0
+                WHERE {where} AND C.SprayPBlockSeasonId IS NOT NULL
+                  AND C.BSHa IS NOT NULL AND C.BSHa > 0
             )
-            SELECT SUM(SprayPHa) AS Hectares FROM Hectares
+            SELECT SUM(BSHa) AS Hectares FROM Hectares
             """,
             tuple(params),
         )
@@ -901,7 +956,8 @@ def chemical_analysis_dashboard():
         chart1_value = "-C.TotalCost" if chart1_measure == "cost" else "-C.Qty"
         chart1_rows = _grouped_metrics(
             cursor, chart1_where, chart1_params, chart1_value, chart1_key, chart1_label,
-            chart1_calculation == "per_hectare", time_expression,
+            chart1_calculation == "per_hectare", time_expression, chart1_cumulative,
+            chart1_measure == "quantity",
         )
         raw_periods = sorted(
             {row["period"] for row in chart1_rows if row["period"] is not None},
@@ -930,7 +986,7 @@ def chemical_analysis_dashboard():
             value_expression = "-C.TotalCost" if measure == "cost" else "-C.Qty"
             rows = _grouped_metrics(
                 cursor, where, params, value_expression, key_expression, label_expression,
-                calculation == "per_hectare",
+                calculation == "per_hectare", quantity=measure == "quantity",
             )
             items = [{
                 "label": row["label"],
@@ -989,14 +1045,14 @@ def chemical_analysis_kpis():
         cursor.execute(
             f"""
             WITH Hectares AS (
-                SELECT DISTINCT C.IdSprayH, C.Project, C.SprayPHa
+                SELECT DISTINCT C.SprayPBlockSeasonId, C.BSHa
                 {BASE_FROM}
                 WHERE {where}
-                  AND C.IdSprayH IS NOT NULL
-                  AND C.SprayPHa IS NOT NULL
-                  AND C.SprayPHa > 0
+                  AND C.SprayPBlockSeasonId IS NOT NULL
+                  AND C.BSHa IS NOT NULL
+                  AND C.BSHa > 0
             )
-            SELECT SUM(SprayPHa) AS Hectares
+            SELECT SUM(BSHa) AS Hectares
             FROM Hectares
             """,
             tuple(params),
@@ -1078,7 +1134,8 @@ def chemical_analysis_chart_data():
             value_expression = "-C.TotalCost" if measure == "cost" else "-C.Qty"
             rows = _grouped_metrics(
                 cursor, chart_where, params, value_expression, key_expression, label_expression,
-                calculation == "per_hectare", time_expression,
+                calculation == "per_hectare", time_expression, cumulative,
+                quantity=measure == "quantity",
             )
             periods = sorted(
                 {row["period"] for row in rows if row["period"] is not None},
@@ -1097,7 +1154,7 @@ def chemical_analysis_chart_data():
         if chart in ("2", "3"):
             allowed = {
                 "farm", "project", "crop", "variety", "group", "product_type",
-                "product", "active_ingredient",
+                "product", "active_ingredient", "season",
             }
             if group_by not in allowed:
                 return jsonify({"success": False, "message": "Invalid group"}), 400
@@ -1107,7 +1164,7 @@ def chemical_analysis_chart_data():
             value_expression = "-C.TotalCost" if measure == "cost" else "-C.Qty"
             rows = _grouped_metrics(
                 cursor, where, params, value_expression, key_expression, label_expression,
-                calculation == "per_hectare",
+                calculation == "per_hectare", quantity=measure == "quantity",
             )
             items = [{
                 "label": row["label"], "value": row["value"],
@@ -1206,7 +1263,8 @@ def chemical_analysis_chart_table():
             if chart == "1":
                 rows = _grouped_metrics(
                     cursor, chart_where, params, value_expression, key_expression,
-                    label_expression, calculation == "per_hectare", time_expression,
+                    label_expression, calculation == "per_hectare", time_expression, cumulative,
+                    quantity=measure == "quantity",
                 )
                 grouped = {}
                 for row in rows:
@@ -1223,6 +1281,7 @@ def chemical_analysis_chart_table():
                 rows = _grouped_metrics(
                     cursor, where, params, value_expression, key_expression,
                     label_expression, calculation == "per_hectare",
+                    quantity=measure == "quantity",
                 )
                 items = [{
                     "key": str(row["key"]),
@@ -1244,7 +1303,8 @@ def chemical_analysis_chart_table():
             rows = _grouped_metrics(
                 cursor, " AND ".join(f"({clause})" for clause in clauses),
                 query_params, value_expression, key_expression, label_expression,
-                calculation == "per_hectare", time_expression,
+                calculation == "per_hectare", time_expression, cumulative,
+                quantity=measure == "quantity",
             )
             periods = {}
             for row in rows:
@@ -1261,10 +1321,13 @@ def chemical_analysis_chart_table():
             running_value = 0.0
             for item in items:
                 period_value = item["value"]
-                if period_value is not None:
-                    running_value += period_value
                 item["period_value"] = period_value
-                item["cumulative_value"] = running_value if period_value is not None or running_value else None
+                if cumulative and calculation == "per_hectare":
+                    item["cumulative_value"] = period_value
+                else:
+                    if period_value is not None:
+                        running_value += period_value
+                    item["cumulative_value"] = running_value if period_value is not None or running_value else None
             return jsonify({
                 "success": True, "items": items,
                 "group_by": group_by, "measure": measure,
@@ -1329,6 +1392,7 @@ def chemical_analysis_chart_table():
                    C.StkCrpType, C.ProductCode, C.ProductDescription,
                    C.ChemActIngredient, C.Qty, COALESCE(C.UnitCode, 'Unknown') AS UnitCode,
                    C.TotalCost, C.IdSprayH, C.SprayHNo, C.SprayPHa,
+                   C.SprayPBlockSeasonId, C.BSHa, C.BSSeasonYear,
                    {key_expression} AS GroupKey,
                    {time_expression if chart == '1' else 'CAST(NULL AS varchar(32))'} AS Period
             {BASE_FROM}
@@ -1359,6 +1423,9 @@ def chemical_analysis_chart_table():
                 "cost": -float(row.TotalCost or 0),
                 "spray_header_no": row.SprayHNo,
                 "spray_hectares": float(row.SprayPHa) if row.SprayPHa is not None else None,
+                "block_season_id": int(row.SprayPBlockSeasonId) if row.SprayPBlockSeasonId is not None else None,
+                "block_season_hectares": float(row.BSHa) if row.BSHa is not None else None,
+                "season_year": int(row.BSSeasonYear) if row.BSSeasonYear is not None else None,
                 "spray_link": (
                     url_for("agri.spray_execution_page", spray_id=spray_id)
                     if spray_id is not None and can_view_spray else None
@@ -1440,12 +1507,12 @@ def chemical_analysis_drilldown():
         cursor.execute(
             f"""
             WITH HectareCombos AS (
-                SELECT C.IdSprayH, C.Project, MAX(C.SprayPHa) AS Hectares
+                SELECT C.SprayPBlockSeasonId, MAX(C.BSHa) AS Hectares
                 {BASE_FROM}
                 WHERE {combined_where}
-                  AND C.IdSprayH IS NOT NULL AND C.Project IS NOT NULL
-                  AND C.SprayPHa IS NOT NULL AND C.SprayPHa > 0
-                GROUP BY C.IdSprayH, C.Project
+                  AND C.SprayPBlockSeasonId IS NOT NULL
+                  AND C.BSHa IS NOT NULL AND C.BSHa > 0
+                GROUP BY C.SprayPBlockSeasonId
             )
             SELECT SUM(Hectares) AS TotalHectares FROM HectareCombos
             """,
@@ -1481,7 +1548,8 @@ def chemical_analysis_drilldown():
                    C.GroupDescription, C.StkCrpType, C.ProductCode,
                    C.ProductDescription, C.ChemActIngredient, C.Qty,
                    COALESCE(C.UnitCode, 'Unknown') AS UnitCode, C.UnitCost,
-                   C.TotalCost, C.IdSprayH, C.SprayHNo, C.SprayPHa
+                   C.TotalCost, C.IdSprayH, C.SprayHNo, C.SprayPHa,
+                   C.SprayPBlockSeasonId, C.BSHa, C.BSSeasonYear
             {BASE_FROM}
             WHERE {combined_where}
             ORDER BY C.TxDate DESC, C.CacheRowId DESC
@@ -1513,6 +1581,9 @@ def chemical_analysis_drilldown():
                 "spray_header_id": spray_id,
                 "spray_header_no": row.SprayHNo,
                 "spray_hectares": float(row.SprayPHa) if row.SprayPHa is not None else None,
+                "block_season_id": int(row.SprayPBlockSeasonId) if row.SprayPBlockSeasonId is not None else None,
+                "block_season_hectares": float(row.BSHa) if row.BSHa is not None else None,
+                "season_year": int(row.BSSeasonYear) if row.BSSeasonYear is not None else None,
                 "spray_link": (
                     url_for("agri.spray_execution_page", spray_id=spray_id)
                     if spray_id is not None and can_view_spray
@@ -1542,12 +1613,12 @@ def chemical_analysis_drilldown():
             value_expression = "-C.TotalCost" if measure == "cost" else "-C.Qty"
             period_rows = _grouped_metrics(
                 cursor, selection_where, selection_params, value_expression,
-                key_expression, label_expression, True, time_expression,
+                key_expression, label_expression, True, time_expression, True,
+                quantity=measure == "quantity",
             )
-            chart_value = sum(
-                row["value"] or 0
-                for row in period_rows
-                if row["period"] <= period_value
+            chart_value = next(
+                (row["value"] for row in period_rows if row["period"] == period_value),
+                None,
             )
 
         period_range = None
@@ -1599,7 +1670,7 @@ def _build_drilldown_selection(request_object):
 
     available_groups = {
         "farm", "project", "crop", "variety", "group", "product_type",
-        "product", "active_ingredient",
+        "product", "active_ingredient", "season",
     }
     if (chart == "1" and group_by != "none" and group_by not in GROUP_KEY_COLUMNS) or (
         chart != "1" and group_by not in available_groups
@@ -1716,6 +1787,7 @@ def chemical_analysis_drilldown_export():
             "Variety", "Group", "Product Type", "Stock Code", "Product",
             "Active Ingredient", "Quantity", "Unit", "Unit Cost", "Total Cost",
             "Spray Number", "Spray Instruction", "Account Link", "Spray Hectares",
+            "Block Season ID", "Block Season Hectares", "Season",
         ])
         for cell in sheet[1]:
             cell.font = Font(bold=True)
@@ -1732,6 +1804,9 @@ def chemical_analysis_drilldown_export():
                 url_for("agri.spray_execution_page", spray_id=row.IdSprayH)
                 if row.IdSprayH is not None and can_view_spray else None,
                 row.AccountLink, float(row.SprayPHa) if row.SprayPHa is not None else None,
+                row.SprayPBlockSeasonId,
+                float(row.BSHa) if row.BSHa is not None else None,
+                row.BSSeasonYear,
             ])
 
         output = BytesIO()
