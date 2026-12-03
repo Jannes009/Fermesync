@@ -262,19 +262,20 @@ window.addSaleEntry = function() {
 
     const date = document.getElementById('saleDate').value;
     const qty = parseInt(document.getElementById('saleQty').value);
-    const price = parseFloat(document.getElementById('salePrice').value);
-    const discount = parseFloat(document.getElementById('saleDiscount').value);
-    const amount = parseFloat(document.getElementById('saleAmount').value);
+    const price = Number(document.getElementById('salePrice').value) || 0;
+    const discount = Number(document.getElementById('saleDiscount').value) || 0;
+    const amount = Number(document.getElementById('saleAmount').value) || 0;
     const destroy = document.getElementById('saleDestroy').checked;
 
-    if (!date || !qty || (!price && !amount)) {
+    if (!date || !qty || (!destroy && price === 0 && amount === 0)) {
         Swal.showValidationMessage('Please fill in all required fields');
         return;
     }
 
     // Calculate final amount if price was entered, or final price if amount was entered
     const finalAmount = amount || (qty * price * (1 - discount / 100));
-    const finalPrice = price || (finalAmount / (qty * (1 - discount / 100)));
+    const discountedQuantity = qty * (1 - discount / 100);
+    const finalPrice = price || (discountedQuantity > 0 ? finalAmount / discountedQuantity : 0);
 
     const entryHtml = `
         <tr>
