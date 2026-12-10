@@ -8,15 +8,15 @@ document.addEventListener('DOMContentLoaded', function () {
     // Map buttons to modal content with character limits
     const modalMappings = {
         product: {
-            title: 'Add Product',
-            codeLabel: 'New Product Code',
-            descriptionLabel: 'New Product Description',
+            title: 'Add Crop',
+            codeLabel: 'New Crop Code',
+            descriptionLabel: 'New Crop Description',
             codeLength: 3,
         },
-        type: {
-            title: 'Add Type',
-            codeLabel: 'New Type Code',
-            descriptionLabel: 'New Type Description',
+        variety: {
+            title: 'Add Variety',
+            codeLabel: 'New Variety Code',
+            descriptionLabel: 'New Variety Description',
             codeLength: 3,
         },
         class: {
@@ -149,8 +149,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const modalTitleText = modalTitle.textContent;
         let fieldType = '';
 
-        if (modalTitleText.includes('Product')) fieldType = 'product';
-        else if (modalTitleText.includes('Type')) fieldType = 'type';
+        if (modalTitleText.includes('Crop') || modalTitleText.includes('Product')) fieldType = 'product';
+        else if (modalTitleText.includes('Variety') || modalTitleText.includes('Type')) fieldType = 'variety';
         else if (modalTitleText.includes('Class')) fieldType = 'class';
         else if (modalTitleText.includes('Size')) fieldType = 'size';
         else if (modalTitleText.includes('Weight')) fieldType = 'weight';

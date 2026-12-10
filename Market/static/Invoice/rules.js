@@ -295,13 +295,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 icon: "error"
             });
             return;
-        } else if(nett_display <= 0){
-            Swal.fire({
-                title: "Nett Amount Must Be Greater Than Zero",
-                text: "Nett amount must be greater than zero.",
-                icon: "error"
-            });
-            return;
         }
         const agentCheckbox = document.getElementById(`confirm-agent`);
         const unitCheckbox = document.getElementById(`confirm-units`);

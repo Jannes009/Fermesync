@@ -67,7 +67,7 @@ def store_header(cursor, form_data):
         form_data['ZZDestination'],
     )
     cursor.execute("""
-        INSERT INTO [mkt].ZZDeliveryNoteHeader 
+        INSERT INTO [mkt].DeliveryNoteHeader 
         (DeliClientId, DelNoteNo, DelDate, DelFarmId, DelTransporter, DelTransportCostExcl, DelMarketId, DelDestinationId)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     """, values)
@@ -85,14 +85,14 @@ def store_lines(cursor, header_id, line_data, linesId=None):
         project_id = block_season[1]
         if linesId == None or len(linesId) <= count:
             cursor.execute("""
-                INSERT INTO [mkt].ZZDeliveryNoteLines 
+                INSERT INTO [mkt].DeliveryNoteLines 
                 (DelHeaderId, DelLineStockId, DelLineQuantityBags, DelLinePriceEstimate, DelLineBlockSeasonId)
                 VALUES (?, ?, ?, ?, ?)
             """, (header_id, product, quantity, price, block_season_id))
         else:
             
             cursor.execute("""
-                        UPDATE [mkt].ZZDeliveryNoteLines 
+                        UPDATE [mkt].DeliveryNoteLines 
                         SET DelLineStockId = ?, DelLineQuantityBags = ?, DelLinePriceEstimate = ?, DelLineBlockSeasonId = ?
                         WHERE DelLineIndex = ?
             """, (product, quantity, price, block_season_id, linesId[count]))
@@ -102,12 +102,12 @@ def store_lines(cursor, header_id, line_data, linesId=None):
 
 def update_header_quantity(cursor, header_id, total_quantity):
     cursor.execute("""
-        UPDATE [mkt].ZZDeliveryNoteHeader SET DelQuantityBags = ? WHERE DelIndex = ?
+        UPDATE [mkt].DeliveryNoteHeader SET DelQuantityBags = ? WHERE DelIndex = ?
     """, (total_quantity, header_id))
     cursor.connection.commit()
 
 def fetch_lines(cursor, entry_id):
-    cursor.execute("SELECT * FROM [mkt].ZZDeliveryNoteLines WHERE DelHeaderId = ?", (entry_id,))
+    cursor.execute("SELECT * FROM [mkt].DeliveryNoteLines WHERE DelHeaderId = ?", (entry_id,))
     return cursor.fetchall()
 
 @market_bp.route('/create_entry', methods=['GET', 'POST'])
@@ -130,7 +130,7 @@ def create_entry():
             # Store header
             store_header(cursor, form_data)
 
-            cursor.execute("SELECT DelIndex FROM [mkt].ZZDeliveryNoteHeader WHERE DelNoteNo = ?", 
+            cursor.execute("SELECT DelIndex FROM [mkt].DeliveryNoteHeader WHERE DelNoteNo = ?", 
                            (form_data['ZZDelNoteNo'],))
             header_row = cursor.fetchone()
             if not header_row:
@@ -291,7 +291,7 @@ def check_delivery_note():
     conn = create_db_connection()
     cursor = conn.cursor()
     
-    cursor.execute("SELECT COUNT(*) FROM [mkt].ZZDeliveryNoteHeader WHERE DelNoteNo = ?", (del_note_no,))
+    cursor.execute("SELECT COUNT(*) FROM [mkt].DeliveryNoteHeader WHERE DelNoteNo = ?", (del_note_no,))
     exists = cursor.fetchone()[0] > 0
 
     conn.close()
@@ -310,7 +310,7 @@ def get_last_sales_price():
     cursor = conn.cursor()
     cursor.execute("""
         SELECT LastSalesPrice 
-        FROM [mkt]._uvMarketProductWhse 
+        FROM [mkt]._uvMarketStockItemWhse 
         WHERE StockLink = ? AND WhseLink = ?
     """, (stock_link, whse_link))
     result = cursor.fetchone()

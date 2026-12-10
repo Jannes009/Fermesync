@@ -65,7 +65,7 @@ def dashboard_invoices():
         SELECT TOP 5 InvoiceDate, InvoiceNo, DelNoteNo,
                       SUM(SalesQty) AS TotalQty,
                       SUM(SalesAmnt) AS TotalAmount
-        FROM [mkt].[_uvMarketInvoices]
+        FROM [mkt].[_uvMarketInvoiceLines]
         GROUP BY InvoiceDate, InvoiceNo, DelNoteNo
         ORDER BY InvoiceDate DESC;
     """

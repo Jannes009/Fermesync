@@ -321,11 +321,11 @@ def insert_into_database(data, current_user):
     cursor = conn.cursor()
 
     try:
-        cursor.execute("TRUNCATE TABLE mkt.ZZFreshLinqImport")
-        yield "data:  ↳ Table ZZFreshLinqImport truncated.\n\n"
+        cursor.execute("TRUNCATE TABLE mkt.FreshLinqImport")
+        yield "data:  ↳ Table FreshLinqImport truncated.\n\n"
 
         sql = """ 
-        INSERT INTO mkt.ZZFreshLinqImport ( 
+        INSERT INTO mkt.FreshLinqImport ( 
         lot_no, brand, 
         commodity, 
         delivery_note_no, 

@@ -1,6 +1,6 @@
 {% extends "market_base.html" %}
 
-{% block title %}Create Product{% endblock %}
+{% block title %}Create Market Stock Item{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('market.static', filename='Maintanance/product.css') }}">
@@ -9,22 +9,22 @@
 
 {% block content %}
 <div class="container">
-        <h1>Create Product</h1>
+        <h1>Create Market Stock Item</h1>
         <form action="/market/maintanance/create-product" method="POST" id="createProductForm">
 
             <!-- Product Dropdowns -->
             <div class="form-row">
                 <div class="form-group">
-                    <label for="productCode">Product Code:</label>
+                    <label for="productCode">Crop Code:</label>
                     <select id="productCode" name="productCode" required>
-                        <option value="">Select Product Code</option>
+                        <option value="">Select Crop Code</option>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label for="productDescription">Product Description:</label>
+                    <label for="productDescription">Crop Description:</label>
                     <div class="input-with-button">
                         <select id="productDescription" name="productDescription" required>
-                            <option value="">Select Product Description</option>
+                            <option value="">Select Crop Description</option>
                         </select>
                         <button type="button" class="open-modal" data-target="#product">
                             <img src="/market/static/Image/add.png" alt="Add" class="add-icon">
@@ -34,7 +34,7 @@
             </div>
 
             <!-- Repeat the pattern for other dropdown sections -->
-            {% for field in ['Weight', 'Class', 'Size', 'Type', 'Brand'] %}
+            {% for field in ['Weight', 'Class', 'Size', 'Variety', 'Brand'] %}
             <div class="form-row">
                 <div class="form-group">
                     <label for="{{ field.lower() }}Code">{{ field }} Code:</label>
@@ -67,12 +67,12 @@
             <!-- Product Code Display -->
             <div id="productCodeDisplay" class="form-row">
                 <div>
-                    <label for="generatedProductCode">Product Code:</label>
+                    <label for="generatedProductCode">Stock Item Code:</label>
                     <span id="generatedProductCode"></span>
                     <input type="hidden" id="hiddenGeneratedProductCode" name="generatedProductCode">
                 </div>
                 <div>
-                    <label for="generatedProductDescription">Product Description:</label>
+                    <label for="generatedProductDescription">Stock Item Description:</label>
                     <span id="generatedProductDescription"></span>
                     <input type="hidden" id="hiddenGeneratedProductDescription" name="generatedProductDescription">
                 </div>
@@ -80,7 +80,7 @@
 
             <!-- Submit Button -->
             <div id="submitSection">
-                <button type="submit" class="no-border">Create Product</button>
+                <button type="submit" class="no-border">Create Stock Item</button>
             </div>
         </form>
     </div>

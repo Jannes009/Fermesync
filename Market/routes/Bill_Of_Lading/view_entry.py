@@ -19,7 +19,7 @@ def delivery_note(del_note_no):
     ,PackhouseCode, PackhouseName,
     TransporterAccount, TransporterName, 
     DelTransportCostExcl, idDestination DestinationId, DestinationDescription
-    FROM mkt.ZZDeliveryNoteHeader HEA
+    FROM mkt.DeliveryNoteHeader HEA
     JOIN mkt.[_uvMarketAgent] AGENT on AGENT.DCLink = HEA.DeliClientId
     JOIN mkt.[_uvPackhouses] PAC on PAC.WhseLink = HEA.DelMarketId
     JOIN mkt.[_uvMarketTransporter] TRANS on TRANS.TransporterAccount = HEA.DelTransporter
@@ -34,8 +34,8 @@ def delivery_note(del_note_no):
     # Get linked count
     cursor.execute("""
         Select Count(ConsignmentID) 
-        from [mkt].ZZDeliveryNoteLines LIN
-        JOIN [mkt].ZZDeliveryNoteHeader HEA on HEA.DelIndex = LIN.DelHeaderId
+        from [mkt].DeliveryNoteLines LIN
+        JOIN [mkt].DeliveryNoteHeader HEA on HEA.DelIndex = LIN.DelHeaderId
         where DelNoteNo = ? AND ConsignmentID Is Not NULL
     """, (del_note_no,))
     linked_count = cursor.fetchone()[0] or 0
@@ -81,12 +81,12 @@ def fetch_delivery_note_lines(del_note_no):
             L.DelLineQuantityBags,
             ISNULL(T.DelLineTotalTotalQtySold, 0),
             ISNULL(T.DelLineTotalTotalQtySoldInv, 0)
-        FROM [mkt].[ZZDeliveryNoteHeader] H
-        JOIN [mkt].[ZZDeliveryNoteLines] L ON L.DelHeaderId = H.DelIndex
-        LEFT JOIN mkt.ZZDeliveryNoteLineTotals T on T.DelLineId = L.DelLineIndex
+        FROM [mkt].[DeliveryNoteHeader] H
+        JOIN [mkt].[DeliveryNoteLines] L ON L.DelHeaderId = H.DelIndex
+        LEFT JOIN mkt.DeliveryNoteLineTotals T on T.DelLineId = L.DelLineIndex
         LEFT JOIN [agr].[BlockSeasons] BS ON BS.IdBlockSeason = L.DelLineBlockSeasonId
         LEFT JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
-        LEFT JOIN [mkt]._uvMarketProduct P ON P.StockLink = L.DelLineStockId
+        LEFT JOIN [mkt]._uvMarketStockItem P ON P.StockLink = L.DelLineStockId
         LEFT JOIN [agr].[Crop] C ON C.IdCrop = BS.BSCropId
         LEFT JOIN [agr].[Variety] V ON V.IdVariety = BS.BSVarietyId
         WHERE H.DelNoteNo = ?
@@ -205,7 +205,7 @@ def submit_sales_entry():
             net_sales = float(amount) - (float(amount) * (float(agent_commission) + float(market_commission)) / 100)
             if salesId != None:
                 cursor.execute("""
-                UPDATE [mkt].ZZSalesLines
+                UPDATE [mkt].SalesLines
                     SET SalesDate = ?, SalesQty = ?, DiscountPercent = ?, DiscountAmnt = ?, 
                     SalesAmnt = ?, SalesStockId = ?, SalesPrice = ?, GrossSalesAmnt = ?, 
                     SalesMarketComPercent = ?, SalesAgentComPercent = ?, NettSalesAmnt = ?,
@@ -215,7 +215,7 @@ def submit_sales_entry():
                       gross_amount, market_commission, agent_commission, net_sales, destroyed, salesId, ))
             else:  
                 cursor.execute("""
-                INSERT INTO [mkt].ZZSalesLines (
+                INSERT INTO [mkt].SalesLines (
                 SalesDelLineId, SalesDate, SalesQty, SalesAmnt,
                 SalesPrice, SalesStockId, AutoSale, DiscountPercent,
                 DiscountAmnt, GrossSalesAmnt,
@@ -279,7 +279,7 @@ def delete_sales_entry(sales_id):
 
         cursor.execute("""
             Select DocketNumber 
-            from [mkt].[ZZSalesLines]
+            from [mkt].[SalesLines]
             where SalesLineIndex = ?
         """,(sales_id,))
         docket_number = cursor.fetchone()
@@ -287,11 +287,11 @@ def delete_sales_entry(sales_id):
         # Delete the entry from [mkt].the database
         cursor.execute("""
             Delete
-            from [mkt].[ZZSalesLines]
+            from [mkt].[SalesLines]
             where SalesLineIndex = ?
 
             Update [mkt].TRN SET Deleted = 1
-            from [mkt].[ZZMarketDataTrn] TRN 
+            from [mkt].[MarketDataTrn] TRN 
             where DocketNumber = ?;
         """, (sales_id, docket_number[0]))
         cursor.execute("EXEC [mkt].[SIGUpdateDeliveryNoteLineTotals]")
@@ -336,8 +336,8 @@ def update_counts(del_note_no):
     # Get linked count
     cursor.execute("""
         Select Count(ConsignmentID) 
-        from [mkt].ZZDeliveryNoteLines LIN
-        JOIN [mkt].ZZDeliveryNoteHeader HEA on HEA.DelIndex = LIN.DelHeaderId
+        from [mkt].DeliveryNoteLines LIN
+        JOIN [mkt].DeliveryNoteHeader HEA on HEA.DelIndex = LIN.DelHeaderId
         where DelNoteNo = ? AND ConsignmentID Is Not NULL
     """, (del_note_no,))
     linked_count = cursor.fetchone()[0] or 0
@@ -400,8 +400,8 @@ def save_productuction_unit():
             cursor.execute("""
                 SELECT L.DelLineBlockSeasonId,
                        ISNULL(DN.TotalQtyInvoiced, 0)
-                FROM [mkt].ZZDeliveryNoteLines L
-                JOIN [mkt].ZZDeliveryNoteHeader H ON H.DelIndex = L.DelHeaderId
+                FROM [mkt].DeliveryNoteLines L
+                JOIN [mkt].DeliveryNoteHeader H ON H.DelIndex = L.DelHeaderId
                 LEFT JOIN [mkt]._uvMarketDeliveryNote DN ON DN.DelLineIndex = L.DelLineIndex
                 WHERE H.DelNoteNo = ? AND L.DelLineIndex = ?
             """, (del_note_no, line_id))
@@ -440,7 +440,7 @@ def save_productuction_unit():
             return jsonify({'message': 'BlockSeason updated for the selected delivery note line'})
 
         query = """
-            UPDATE [mkt].ZZDeliveryNoteLines
+            UPDATE [mkt].DeliveryNoteLines
             SET DelLineBlockSeasonId = ?
             WHERE DelLineIndex = ?
         """
@@ -479,8 +479,8 @@ def get_delivery_note_project_lines():
             SELECT BS.IdBlockSeason, PRJ.ProjectName,
                    BS.BSSeasonYear, BS.BSBlockNo,
                    BS.BSHa, C.CropDescription, V.VarietyCode
-            FROM [mkt].ZZDeliveryNoteHeader H
-            JOIN [mkt].ZZDeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
+            FROM [mkt].DeliveryNoteHeader H
+            JOIN [mkt].DeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
             LEFT JOIN [agr].[BlockSeasons] BS ON BS.IdBlockSeason = L.DelLineBlockSeasonId
             LEFT JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
             LEFT JOIN [agr].[Crop] C ON C.IdCrop = BS.BSCropId
@@ -492,9 +492,9 @@ def get_delivery_note_project_lines():
             return jsonify({'error': 'Delivery note line not found'}), 404
         cursor.execute("""
             SELECT L.DelLineIndex, P.ProductDescription
-            FROM [mkt].ZZDeliveryNoteHeader H
-            JOIN [mkt].ZZDeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
-            LEFT JOIN [mkt]._uvMarketProduct P ON P.StockLink = L.DelLineStockId
+            FROM [mkt].DeliveryNoteHeader H
+            JOIN [mkt].DeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
+            LEFT JOIN [mkt]._uvMarketStockItem P ON P.StockLink = L.DelLineStockId
             WHERE H.DelNoteNo = ? AND L.DelLineIndex = ?
         """, (del_note_no, line_id))
         lines = [{'line_id': row[0], 'product': row[1]} for row in cursor.fetchall()]
@@ -522,7 +522,7 @@ def get_products_api():
     
     cursor.execute("""
     SELECT StockLink, [ProductCode] + '-' + [ProductDescription] AS display_name 
-    FROM [mkt].[_uvMarketProduct]
+    FROM [mkt].[_uvMarketStockItem]
     ORDER BY display_name
     """)
     products = cursor.fetchall()
@@ -570,7 +570,7 @@ def get_delivery_header(delnote_no):
         cursor.execute("""
         SELECT DelNoteNo, DelDate, DeliClientId, DelMarketId,
                DelTransporter, DelQuantityBags, DelTransportCostExcl, DelDestinationId
-        From [mkt].ZZDeliveryNoteHeader	
+        From [mkt].DeliveryNoteHeader	
         WHERE DelNoteNo = ?
         """, (delnote_no,))
         
@@ -605,13 +605,13 @@ def save_delivery_header(delnote_no):
     # If the delivery note number is being changed, update [mkt].it everywhere
     if new_delnoteno != delnote_no:
         # Check if the new DelNoteNo already exists (prevent duplicates)
-        cursor.execute("SELECT COUNT(*) FROM [mkt].ZZDeliveryNoteHeader WHERE DelNoteNo = ?", (new_delnoteno,))
+        cursor.execute("SELECT COUNT(*) FROM [mkt].DeliveryNoteHeader WHERE DelNoteNo = ?", (new_delnoteno,))
         if cursor.fetchone()[0] > 0:
             return jsonify({'success': False, 'message': 'A delivery note with this number already exists.'}), 400
 
         # Update [mkt].the header
         cursor.execute("""
-            UPDATE [mkt].ZZDeliveryNoteHeader
+            UPDATE [mkt].DeliveryNoteHeader
             SET DelNoteNo = ?
             WHERE DelNoteNo = ?
         """, (new_delnoteno, delnote_no))
@@ -619,7 +619,7 @@ def save_delivery_header(delnote_no):
     delnote_no = new_delnoteno  # For the next update
     # Update [mkt].the rest of the fields
     cursor.execute("""
-        UPDATE [mkt].ZZDeliveryNoteHeader
+        UPDATE [mkt].DeliveryNoteHeader
         SET DelDate = ?,
             DeliClientId = ?,
             DelMarketId = ?,
@@ -754,7 +754,7 @@ def update_line_quantities():
     try:
         # Insert new line if present
         if 'new' in quantities and new_line_info:
-            cursor.execute("SELECT TOP 1 DelIndex FROM [mkt].ZZDeliveryNoteHeader WHERE DelNoteNo = ?", (new_line_info['delNoteNo'],))
+            cursor.execute("SELECT TOP 1 DelIndex FROM [mkt].DeliveryNoteHeader WHERE DelNoteNo = ?", (new_line_info['delNoteNo'],))
             header_row = cursor.fetchone()
             if not header_row:
                 return jsonify({'success': False, 'message': 'Delivery note not found'}), 404
@@ -774,11 +774,11 @@ def update_line_quantities():
                 return jsonify({'success': False, 'message': 'Invalid, fully sold or inactive BlockSeason'}), 400
             production_unit_id = season[0]
             cursor.execute(
-                "INSERT INTO [mkt].ZZDeliveryNoteLines (DelHeaderId, DelLineStockId, DelLineBlockSeasonId, DelLineQuantityBags) VALUES (?, ?, ?, ?)",
+                "INSERT INTO [mkt].DeliveryNoteLines (DelHeaderId, DelLineStockId, DelLineBlockSeasonId, DelLineQuantityBags) VALUES (?, ?, ?, ?)",
                 (header_id, new_line_info['product_id'], block_season_id, new_line_info['quantity'])
             )
             conn.commit()  # commit insert so subsequent select finds it
-            cursor.execute("SELECT TOP 1 DelLineIndex FROM [mkt].ZZDeliveryNoteLines WHERE DelHeaderId = ? ORDER BY DelLineIndex DESC", (header_id,))
+            cursor.execute("SELECT TOP 1 DelLineIndex FROM [mkt].DeliveryNoteLines WHERE DelHeaderId = ? ORDER BY DelLineIndex DESC", (header_id,))
             new_line_id = cursor.fetchone()[0]
             quantities[new_line_id] = quantities['new']
             del quantities['new']
@@ -787,8 +787,8 @@ def update_line_quantities():
         first_line_id = next(iter(quantities.keys()))
         cursor.execute("""
             SELECT DelHeaderId, DelQuantityBags
-            FROM [mkt].ZZDeliveryNoteLines LIN
-            JOIN [mkt].ZZDeliveryNoteHeader HEA ON HEA.DelIndex = LIN.DelHeaderId
+            FROM [mkt].DeliveryNoteLines LIN
+            JOIN [mkt].DeliveryNoteHeader HEA ON HEA.DelIndex = LIN.DelHeaderId
             WHERE DelLineIndex = ?
         """, (first_line_id,))
         result = cursor.fetchone()
@@ -813,7 +813,7 @@ def update_line_quantities():
 
         # Perform updates inside transaction and run maintenance stored procs individually
         for line_id, new_qty in quantities.items():
-            cursor.execute("UPDATE [mkt].ZZDeliveryNoteLines SET DelLineQuantityBags = ? WHERE DelLineIndex = ?", (new_qty, line_id))
+            cursor.execute("UPDATE [mkt].DeliveryNoteLines SET DelLineQuantityBags = ? WHERE DelLineIndex = ?", (new_qty, line_id))
 
         # run maintenance procedures one by one and check for errors
         try:
@@ -859,8 +859,8 @@ def delete_delivery_line(line_id):
         cursor = conn.cursor()
         # Optionally, add safety checks here (e.g., not deleting if sold/invoiced qty > 0)
         cursor.execute("""
-            DELETE FROM [mkt].ZZDeliveryNoteLines WHERE DelLineIndex = ?
-            DELETE FROM [mkt].ZZDeliveryNoteLineTotals WHERE DelLineId = ?
+            DELETE FROM [mkt].DeliveryNoteLines WHERE DelLineIndex = ?
+            DELETE FROM [mkt].DeliveryNoteLineTotals WHERE DelLineId = ?
         """, (line_id, line_id,))
         conn.commit()
         if cursor.rowcount == 0:
@@ -903,7 +903,7 @@ def api_dockets():
     # Replace DocketsTable and fields with your actual table/fields
     query = '''
     SELECT DocketNumber, QtySold, Price, SalesValue, DateSold
-    FROM [mkt].ZZMarketDataTrn
+    FROM [mkt].MarketDataTrn
     WHERE ConsignmentID = ?
     '''
     cursor.execute(query, (consignment_id,))
@@ -950,7 +950,7 @@ def get_order_status(delnote_no):
         # Invoice existence
         cursor.execute("""
             SELECT COUNT(*) 
-            FROM [mkt].ZZInvoiceHeader
+            FROM [mkt].InvoiceHeader
             WHERE InvoiceDelNoteNo = ?
         """, (delnote_no,))
         invoice_count = cursor.fetchone()[0]

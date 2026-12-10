@@ -12,8 +12,8 @@ document.addEventListener('DOMContentLoaded', function () {
     fetch('/market/maintanance/fetch-product-data')
         .then(response => response.json())
         .then(data => {
-            populateDropdown('productCode', data.products, 'productDescription');
-            populateDropdown('typeCode', data.types, 'typeDescription');
+            populateDropdown('cropCode', data.crops, 'cropDescription');
+            populateDropdown('varietyCode', data.varieties, 'varietyDescription');
             populateDropdown('classCode', data.class, 'classDescription');
             populateDropdown('sizeCode', data.sizes, 'sizeDescription');
             populateDropdown('weightCode', data.weights, 'weightDescription');
@@ -61,7 +61,7 @@ document.addEventListener('DOMContentLoaded', function () {
             // Success
             await Swal.fire({
                 icon: 'success',
-                title: 'Product created!',
+                title: 'Stock item created!',
                 text: body.success || 'The product was successfully created.',
                 showConfirmButton: false,
                 timer: 2000,
@@ -160,25 +160,25 @@ function getSelectedText(dropdownId) {
     return selectedOption ? selectedOption.textContent : '';
 }
 
-// Function to generate Product Code
+// Function to generate the commercial stock-item code
 function generateProductCode() {
     // Retrieve the displayed text for each dropdown
-    const productCode = getSelectedText('productCode');
-    const typeCode = getSelectedText('typeCode');
+    const cropCode = getSelectedText('cropCode');
+    const varietyCode = getSelectedText('varietyCode');
     const classCode = getSelectedText('classCode');
     const sizeCode = getSelectedText('sizeCode');
     const weightCode = getSelectedText('weightCode');
     const brandCode = getSelectedText('brandCode');
     const productDescription = getSelectedText('productDescription');
-    const typeDescription = getSelectedText('typeDescription');
+    const varietyDescription = getSelectedText('varietyDescription');
     const classDescription = getSelectedText('classDescription');
     const sizeDescription = getSelectedText('sizeDescription');
     const weightDescription = getSelectedText('weightDescription');
     const brandDescription = getSelectedText('brandDescription');
 
     // Concatenate values to form the Product Code
-    const generatedCode = `${productCode || ''}-${weightCode || ''}-${classCode || ''}-${sizeCode || ''}-${typeCode || ''}-${brandCode || ''}`;
-    const generatedDescription = `${productDescription || ''}-${weightDescription || ''}-${classDescription || ''}-${sizeDescription || ''}-${typeDescription || ''}-${brandDescription || ''}`;
+    const generatedCode = `${cropCode || ''}-${weightCode || ''}-${classCode || ''}-${sizeCode || ''}-${varietyCode || ''}-${brandCode || ''}`;
+    const generatedDescription = `${productDescription || ''}-${weightDescription || ''}-${classDescription || ''}-${sizeDescription || ''}-${varietyDescription || ''}-${brandDescription || ''}`;
 
     // Update the display
     document.getElementById('generatedProductCode').textContent = generatedCode || 'Incomplete';

@@ -146,7 +146,7 @@ def api_dockets():
     # Replace DocketsTable and fields with your actual table/fields
     query = '''
     SELECT DocketNumber, QtySold, Price, SalesValue, DateSold
-    FROM [mkt].ZZMarketDataTrn
+    FROM [mkt].MarketDataTrn
     WHERE ConsignmentID = ?
     '''
     cursor.execute(query, (consignment_id,))

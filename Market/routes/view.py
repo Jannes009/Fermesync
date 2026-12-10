@@ -45,7 +45,7 @@ def get_sales_entries(lineId):
         elif(view_mode == True):
            query = """
             SELECT SalesDate, SalesQty, SalesPrice, DiscountPercent, SalesAmnt, SalesStockId, SalesLineIndex, Destroyed
-            FROM [mkt].[ZZSalesLines]
+            FROM [mkt].[SalesLines]
             WHERE SalesDelLineId = ?
             """ 
         cursor.execute(query, (lineId,))

@@ -1,4 +1,4 @@
-from Core.auth import create_db_connection, close_db_connection
+﻿from Core.auth import create_db_connection, close_db_connection
 from Core.block_season_rules import block_season_availability_sql
 from .db_helpers import table_column_exists
 
@@ -17,7 +17,7 @@ def _has_operational_records(cursor, block_season_id):
             SELECT 1 FROM agr.SprayProjects SP WITH (HOLDLOCK)
             WHERE SP.SprayPBlockSeasonId = ?
         ) OR EXISTS (
-            SELECT 1 FROM mkt.ZZDeliveryNoteLines DN WITH (HOLDLOCK)
+            SELECT 1 FROM mkt.DeliveryNoteLines DN WITH (HOLDLOCK)
             WHERE DN.DelLineBlockSeasonId = ?
         ) THEN 1 ELSE 0 END
     """, (block_season_id, block_season_id))
@@ -64,7 +64,7 @@ def get_block_seasons(project_ids, available_only=False, block_season_id=None):
                     SELECT 1 FROM agr.SprayProjects SP
                     WHERE SP.SprayPBlockSeasonId = PA.IdBlockSeason
                 ) OR EXISTS (
-                    SELECT 1 FROM mkt.ZZDeliveryNoteLines DN
+                    SELECT 1 FROM mkt.DeliveryNoteLines DN
                     WHERE DN.DelLineBlockSeasonId = PA.IdBlockSeason
                 ) THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS BSHasOperationalRecords
             FROM agr.BlockSeasons PA
@@ -399,7 +399,7 @@ def delete_block_season(block_season_id, project_ids):
                   WHERE SP.SprayPBlockSeasonId = ?
               )
               AND NOT EXISTS (
-                  SELECT 1 FROM mkt.ZZDeliveryNoteLines DN WITH (HOLDLOCK)
+                  SELECT 1 FROM mkt.DeliveryNoteLines DN WITH (HOLDLOCK)
                   WHERE DN.DelLineBlockSeasonId = ?
               )
         """, (block_season_id, block_season_id, block_season_id))

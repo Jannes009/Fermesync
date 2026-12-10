@@ -4,6 +4,7 @@ from Core.block_season_rules import block_season_availability_sql
 from Market.routes.db_functions import agent_code_to_agent_name, get_stock_name, get_invoice_id, del_note_number_to_del_id
 
 from Market.routes import market_bp
+import pyodbc as odbc
 
 @market_bp.route('/create_sales_order')
 def invoice_page():
@@ -32,22 +33,22 @@ def get_delivery_note_details(note_number):
             --WHEN INVLIN.InvoiceSaleLineIndex IS NOT NULL THEN 1
             ---ELSE 0
         --END AS HasInvoice
-    FROM [mkt].ZZDeliveryNoteHeader HEA
+    FROM [mkt].DeliveryNoteHeader HEA
     JOIN (SELECT DCLink, Name AgentName, MarketComm, AgentComm FROM [mkt]._uvMarketAgent) AGENT 
         ON AGENT.DCLink = HEA.DeliClientId
     JOIN (SELECT DelHeaderId, DelLineIndex, DelLineBlockSeasonId, DelLineStockId
-        FROM [mkt].ZZDeliveryNoteLines) LIN 
+        FROM [mkt].DeliveryNoteLines) LIN 
         ON LIN.DelHeaderId = HEA.DelIndex
-    JOIN (SELECT StockLink, ProductDescription FROM [mkt]._uvMarketProduct) PROD 
+    JOIN (SELECT StockLink, ProductDescription FROM [mkt]._uvMarketStockItem) PROD 
         ON PROD.StockLink = LIN.DelLineStockId
     LEFT JOIN [agr].[BlockSeasons] BS
         ON BS.IdBlockSeason = LIN.DelLineBlockSeasonId
     LEFT JOIN [cmn]._uvProject PRJ
         ON PRJ.ProjectLink = BS.BSProjectId
     LEFT JOIN (SELECT SalesDelLineId, SalesQty, SalesPrice, DiscountPercent, SalesAmnt, SalesLineIndex, SalesDate 
-            FROM [mkt].ZZSalesLines) SALLIN 
+            FROM [mkt].SalesLines) SALLIN 
         ON SALLIN.SalesDelLineId = LIN.DelLineIndex
-    LEFT JOIN (SELECT InvoiceSaleLineIndex FROM [mkt].ZZInvoiceLines) INVLIN 
+    LEFT JOIN (SELECT InvoiceSaleLineIndex FROM [mkt].InvoiceLines) INVLIN 
         ON INVLIN.InvoiceSaleLineIndex = SALLIN.SalesLineIndex
     WHERE InvoiceSaleLineIndex IS NULL and HEA.DelNoteNo = ?
     """, (note_number,))
@@ -139,84 +140,79 @@ def get_delivery_note_lines():
 
 @market_bp.route('/submit_invoice', methods=['POST'])
 def submit_invoice():
-    # try:
-    data = request.json
-  
-    # Extract data from request
-    InvoiceDate = data.get('InvoiceDate')
-    InvoiceNo = data.get('InvoiceNo')
-    InvoiceDelNoteNo = data.get('InvoiceDelNoteNo')
-    InvoiceQty = data.get('InvoiceQty')
-    InvoiceGross = data.get('InvoiceGross')
-    InvoiceTotalDeducted = data.get('InvoiceTotalDeducted')
-    InvoiceMarketCommIncl = data.get('InvoiceMarketCommIncl')
-    InvoiceAgentCommIncl = data.get('InvoiceAgentCommIncl')
-    InvoiceOtherCostsIncl = data.get('InvoiceOtherCostsIncl')
-    SalesLines = data.get('tickedLines')
-    TaxRate = data.get('TaxRate')
- 
-    # Insert into database
-    conn = create_db_connection()
-    cursor = conn.cursor()
+    try:
+        data = request.json
+    
+        # Extract data from request
+        InvoiceDate = data.get('InvoiceDate')
+        InvoiceNo = data.get('InvoiceNo')
+        InvoiceDelNoteNo = data.get('InvoiceDelNoteNo')
+        InvoiceQty = data.get('InvoiceQty')
+        InvoiceGross = data.get('InvoiceGross')
+        InvoiceTotalDeducted = data.get('InvoiceTotalDeducted')
+        InvoiceMarketCommIncl = data.get('InvoiceMarketCommIncl')
+        InvoiceAgentCommIncl = data.get('InvoiceAgentCommIncl')
+        InvoiceOtherCostsIncl = data.get('InvoiceOtherCostsIncl')
+        SalesLines = data.get('tickedLines')
+        TaxRate = data.get('TaxRate')
+    
+        # Insert into database
+        conn = create_db_connection()
+        cursor = conn.cursor()
 
-    DelNoteId = del_note_number_to_del_id(InvoiceDelNoteNo, cursor)
-    query = """
-    Select [DeliClientId] From [mkt].[ZZDeliveryNoteHeader]
-    Where [DelNoteNo] = ?
-    """
-    cursor.execute(query, (InvoiceDelNoteNo, ))
-    clientId = cursor.fetchone()
-
-    query = """
-    INSERT INTO [mkt].[ZZInvoiceHeader] (
-        [InvoiceDate], [InvoiceNo], [InvoiceDelNoteId], [InvoiceDelNoteNo],
-        [InvoiceQty], [InvoiceGross], [InvoiceTotalDeducted],
-        [InvoiceMarketCommIncl], [InvoiceAgentCommIncl], [InvoiceOtherCostsIncl], 
-        [InvoiceiClientId], [InvoiceTaxRate]
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """
-    cursor.execute(query, (
-        InvoiceDate, InvoiceNo, DelNoteId[0], InvoiceDelNoteNo,
-        InvoiceQty, InvoiceGross, InvoiceTotalDeducted,
-        InvoiceMarketCommIncl, InvoiceAgentCommIncl, InvoiceOtherCostsIncl,
-        clientId[0], TaxRate,
-    ))
-
-    headerId = get_invoice_id(InvoiceNo, cursor)
-
-    for line in SalesLines:
-        line = dict(line)
-        print(headerId, type(headerId))
+        DelNoteId = del_note_number_to_del_id(InvoiceDelNoteNo, cursor)
         query = """
-        INSERT INTO [mkt].[ZZInvoiceLines] (
-            [InvoiceHeaderId], [InvoiceSaleLineIndex] 
-        ) VALUES (?, ?)
+        Select [DeliClientId] From [mkt].[DeliveryNoteHeader]
+        Where [DelNoteNo] = ?
+        """
+        cursor.execute(query, (InvoiceDelNoteNo, ))
+        clientId = cursor.fetchone()
+
+        query = """
+        INSERT INTO [mkt].[InvoiceHeader] (
+            [InvoiceDate], [InvoiceNo], [InvoiceDelNoteId], [InvoiceDelNoteNo],
+            [InvoiceQty], [InvoiceGross], [InvoiceTotalDeducted],
+            [InvoiceMarketCommIncl], [InvoiceAgentCommIncl], [InvoiceOtherCostsIncl], 
+            [InvoiceiClientId], [InvoiceTaxRate]
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
         cursor.execute(query, (
-            headerId, line['salesLineId'],
+            InvoiceDate, InvoiceNo, DelNoteId[0], InvoiceDelNoteNo,
+            InvoiceQty, InvoiceGross, InvoiceTotalDeducted,
+            InvoiceMarketCommIncl, InvoiceAgentCommIncl, InvoiceOtherCostsIncl,
+            clientId[0], TaxRate,
         ))
-        
-    # create invoice
-    cursor.execute("EXEC [mkt].[SIGCreateSalesOrder]")
-    cursor.execute("""
-        EXEC [mkt].[SIGUpdatePackagingCost]
-        EXEC [mkt].[SIGUpdateWeightTransport]
-        EXEC [mkt].[SIGUpdateDeliveryNoteLineTotals]
-    """)
 
-    conn.commit()
-    cursor.close()
-    conn.close()
+        headerId = get_invoice_id(InvoiceNo, cursor)
 
-    return jsonify({'success': True})
+        for line in SalesLines:
+            line = dict(line)
+            print(headerId, type(headerId))
+            query = """
+            INSERT INTO [mkt].[InvoiceLines] (
+                [InvoiceHeaderId], [InvoiceSaleLineIndex] 
+            ) VALUES (?, ?)
+            """
+            cursor.execute(query, (
+                headerId, line['salesLineId'],
+            ))
+        print("Inserted invoice header and lines successfully.")  
+        # create invoice
+        cursor.execute("EXEC [mkt].[SIGCreateSalesOrder]")
+        print("Executed SIGCreateSalesOrder successfully.")
+        conn.commit()
+        cursor.close()
+        conn.close()
 
-    # except odbc.IntegrityError as e:
-    #     print(f"Error: {e}")
-    #     return jsonify({'success': False, 'error': "This invoice is already captured. Please change the invoice number."})
+        return jsonify({'success': True})
+
+    except odbc.IntegrityError as e:
+        print(f"Error: {e}")
+        return jsonify({'success': False, 'error': "This invoice is already captured. Please change the invoice number."})
     
-    # except Exception as e:
-    #     print(f"Error: {e}")
-    #     return jsonify({'success': False, 'error': str(e)})
+    except Exception as e:
+        print(f"Error: {e}")
+        return jsonify({'success': False, 'error': str(e)})
 
 
 @market_bp.route('/get-tax-rate', methods=['GET'])
@@ -230,7 +226,7 @@ def get_tax_rate():
         cursor = conn.cursor()
 
         print(date_str)
-        cursor.execute("EXEC mtk.SIGGetTaxRateByDate @InputDate = ?", [date_str])
+        cursor.execute("EXEC mkt.SIGGetTaxRateByDate @InputDate = ?", [date_str])
         result = cursor.fetchone()
 
         if result:
@@ -253,7 +249,7 @@ def check_invoice_no():
     conn = create_db_connection()
     cursor = conn.cursor()
     
-    cursor.execute("SELECT COUNT(*) FROM [mkt].ZZInvoiceHeader WHERE InvoiceNo = ?", (invoice_number,))
+    cursor.execute("SELECT COUNT(*) FROM [mkt].InvoiceHeader WHERE InvoiceNo = ?", (invoice_number,))
     exists = cursor.fetchone()[0] > 0
 
     conn.close()
@@ -345,8 +341,8 @@ def correct_invoice_old_prod_units_and_invoices(del_note_no):
             """
             SELECT DISTINCT BS.IdBlockSeason,
                    COALESCE(PRJ.ProjectName, CAST(BS.BSProjectId AS varchar), '-') AS BlockSeasonName
-            FROM [mkt].ZZDeliveryNoteHeader H
-            JOIN [mkt].ZZDeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
+            FROM [mkt].DeliveryNoteHeader H
+            JOIN [mkt].DeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
             JOIN [agr].[BlockSeasons] BS ON BS.IdBlockSeason = L.DelLineBlockSeasonId
             LEFT JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
             WHERE H.DelNoteNo = ?
@@ -415,9 +411,9 @@ def correct_invoice_lines_and_invoices():
             """
             SELECT L.DelLineIndex, P.ProductDescription,
                    COALESCE(PRJ.ProjectName, CAST(BS.BSProjectId AS varchar), '-') AS BlockSeasonName
-            FROM [mkt].ZZDeliveryNoteHeader H
-            JOIN [mkt].ZZDeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
-            JOIN [mkt]._uvMarketProduct P ON P.StockLink = L.DelLineStockId
+            FROM [mkt].DeliveryNoteHeader H
+            JOIN [mkt].DeliveryNoteLines L ON L.DelHeaderId = H.DelIndex
+            JOIN [mkt]._uvMarketStockItem P ON P.StockLink = L.DelLineStockId
             LEFT JOIN [agr].[BlockSeasons] BS ON BS.IdBlockSeason = L.DelLineBlockSeasonId
             LEFT JOIN [cmn]._uvProject PRJ ON PRJ.ProjectLink = BS.BSProjectId
             WHERE H.DelNoteNo = ? AND L.DelLineBlockSeasonId = ?
@@ -439,13 +435,13 @@ def correct_invoice_lines_and_invoices():
             INV.Status,
             DELL.DelLineIndex
         FROM [mkt]._uvInvoiceSOStatus INV
-        JOIN [mkt].ZZInvoiceLines ZIL
+        JOIN [mkt].InvoiceLines ZIL
             ON ZIL.InvoiceHeaderId = INV.InvoiceIndex
-        JOIN [mkt].ZZSalesLines ZSL
+        JOIN [mkt].SalesLines ZSL
             ON ZSL.SalesLineIndex = ZIL.InvoiceSaleLineIndex
-        JOIN [mkt].ZZDeliveryNoteLines DELL
+        JOIN [mkt].DeliveryNoteLines DELL
             ON DELL.DelLineIndex = ZSL.SalesDelLineId
-        JOIN [mkt].ZZDeliveryNoteHeader DELH
+        JOIN [mkt].DeliveryNoteHeader DELH
             ON DELH.DelIndex = DELL.DelHeaderId
         WHERE DELH.DelNoteNo = ?;
             """, (del_note_no,)
@@ -516,8 +512,8 @@ def submit_produnit_change():
 
         cursor.execute("""
             SELECT L.DelLineIndex
-            FROM [mkt].[ZZDeliveryNoteHeader] H
-            JOIN [mkt].[ZZDeliveryNoteLines] L ON L.DelHeaderId = H.DelIndex
+            FROM [mkt].[DeliveryNoteHeader] H
+            JOIN [mkt].[DeliveryNoteLines] L ON L.DelHeaderId = H.DelIndex
             WHERE H.DelNoteNo = ? AND L.DelLineBlockSeasonId = ?
         """, (del_note_no, old_prod_unit_id))
         line_ids = [row[0] for row in cursor.fetchall()]
@@ -554,11 +550,11 @@ def api_open_delivery_notes():
                 H.DelNoteNo,
                 A.Name,
                 H.DelIndex
-            FROM [mkt].ZZDeliveryNoteHeader H
+            FROM [mkt].DeliveryNoteHeader H
             JOIN [mkt]._uvMarketAgent A ON A.DCLink = H.DeliClientId
             WHERE NOT EXISTS (
                 SELECT 1
-                FROM [mkt].ZZInvoiceHeader INV
+                FROM [mkt].InvoiceHeader INV
                 WHERE INV.InvoiceDelNoteNo = H.DelNoteNo
             )
             ORDER BY H.DelNoteNo DESC

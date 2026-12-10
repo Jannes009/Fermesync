@@ -1,4 +1,4 @@
-
+﻿
 import datetime
 import tempfile
 import pandas as pd
@@ -320,11 +320,11 @@ def insert_into_database(data, current_user):
     cursor = conn.cursor()
 
     try:
-        cursor.execute("TRUNCATE TABLE ZZFreshLinqImport")
-        yield "data:  ↳ Table ZZFreshLinqImport truncated.\n\n"
+        cursor.execute("TRUNCATE TABLE FreshLinqImport")
+        yield "data:  ↳ Table FreshLinqImport truncated.\n\n"
 
         sql = """ 
-        INSERT INTO ZZFreshLinqImport ( 
+        INSERT INTO FreshLinqImport ( 
         lot_no, brand, 
         commodity, 
         delivery_note_no, 

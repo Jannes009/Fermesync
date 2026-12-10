@@ -1,4 +1,4 @@
-from datetime import date
+﻿from datetime import date
 from decimal import Decimal
 from io import BytesIO
 
@@ -123,9 +123,9 @@ def _build_filters(filters, date_alias="HEA.DelDate", include_date=True):
 
 
 DELIVERY_FROM = """
-FROM mkt.ZZDeliveryNoteHeader HEA
-JOIN mkt.ZZDeliveryNoteLines LIN ON LIN.DelHeaderId = HEA.DelIndex
-LEFT JOIN mkt.ZZDeliveryNoteLineTotals LT ON LT.DelLineId = LIN.DelLineIndex
+FROM mkt.DeliveryNoteHeader HEA
+JOIN mkt.DeliveryNoteLines LIN ON LIN.DelHeaderId = HEA.DelIndex
+LEFT JOIN mkt.DeliveryNoteLineTotals LT ON LT.DelLineId = LIN.DelLineIndex
 JOIN agr.BlockSeasons BS ON BS.IdBlockSeason = LIN.DelLineBlockSeasonId
 LEFT JOIN cmn._uvProject PJT ON PJT.ProjectLink = BS.BSProjectId
 """
@@ -135,13 +135,13 @@ PRODUCTION_GROUP_JOINS = {
     "agent": "LEFT JOIN mkt._uvMarketAgent A ON A.DCLink = HEA.DeliClientId",
     "packhouse": "LEFT JOIN mkt._uvPackhouses PH ON PH.WhseLink = HEA.DelMarketId",
     "transporter": "LEFT JOIN mkt._uvMarketTransporter T ON T.TransporterAccount = HEA.DelTransporter",
-    "product": "LEFT JOIN mkt._uvMarketProduct PT ON PT.StockLink = LIN.DelLineStockId",
+    "product": "LEFT JOIN mkt._uvMarketStockItem PT ON PT.StockLink = LIN.DelLineStockId",
     "crop": "LEFT JOIN agr.Crop CRP ON CRP.IdCrop = BS.BSCropId",
     "variety": "LEFT JOIN agr.Variety VAR ON VAR.IdVariety = BS.BSVarietyId",
-    "class": "LEFT JOIN mkt._uvMarketProduct PT ON PT.StockLink = LIN.DelLineStockId",
-    "mass": "LEFT JOIN mkt._uvMarketProduct PT ON PT.StockLink = LIN.DelLineStockId",
-    "size": "LEFT JOIN mkt._uvMarketProduct PT ON PT.StockLink = LIN.DelLineStockId",
-    "brand": "LEFT JOIN mkt._uvMarketProduct PT ON PT.StockLink = LIN.DelLineStockId",
+    "class": "LEFT JOIN mkt._uvMarketStockItem PT ON PT.StockLink = LIN.DelLineStockId",
+    "mass": "LEFT JOIN mkt._uvMarketStockItem PT ON PT.StockLink = LIN.DelLineStockId",
+    "size": "LEFT JOIN mkt._uvMarketStockItem PT ON PT.StockLink = LIN.DelLineStockId",
+    "brand": "LEFT JOIN mkt._uvMarketStockItem PT ON PT.StockLink = LIN.DelLineStockId",
 }
 
 
@@ -197,8 +197,8 @@ def delivery_note_report_filters():
             clauses.append("""
                 EXISTS (
                     SELECT 1
-                    FROM mkt.ZZDeliveryNoteLines LIN
-                    JOIN mkt.ZZDeliveryNoteHeader HEA ON HEA.DelIndex = LIN.DelHeaderId
+                    FROM mkt.DeliveryNoteLines LIN
+                    JOIN mkt.DeliveryNoteHeader HEA ON HEA.DelIndex = LIN.DelHeaderId
                     WHERE LIN.DelLineBlockSeasonId = BS.IdBlockSeason
                       AND """ + " AND ".join(delivery_date_clauses) + """
                 )
@@ -544,8 +544,8 @@ def delivery_note_report_time_series():
                            {group_label_expression} AS GroupLabel,
                            SUM(COALESCE(S.WeightKgSold,0)) AS Value
                     FROM mkt._uvMarketSales S
-                    JOIN mkt.ZZDeliveryNoteLines LIN ON LIN.DelLineIndex=S.SalesDelLineId
-                    JOIN mkt.ZZDeliveryNoteHeader HEA ON HEA.DelIndex=LIN.DelHeaderId
+                    JOIN mkt.DeliveryNoteLines LIN ON LIN.DelLineIndex=S.SalesDelLineId
+                    JOIN mkt.DeliveryNoteHeader HEA ON HEA.DelIndex=LIN.DelHeaderId
                     JOIN agr.BlockSeasons BS ON BS.IdBlockSeason=LIN.DelLineBlockSeasonId
                     LEFT JOIN cmn._uvProject PJT ON PJT.ProjectLink=BS.BSProjectId
                     {group_join}
@@ -561,9 +561,9 @@ def delivery_note_report_time_series():
                            {group_label_expression} AS GroupLabel,
                            SUM(COALESCE(INV.SalesQty,0)*COALESCE(PT.WeightKgPerUnit,0)) AS Value
                     FROM mkt._uvMarketInvoiceLines INV
-                    JOIN mkt.ZZDeliveryNoteHeader HEA ON HEA.DelIndex=INV.InvoiceDelNoteId
-                    JOIN mkt.ZZDeliveryNoteLines LIN ON LIN.DelHeaderId=HEA.DelIndex AND LIN.DelLineStockId=INV.SalesStockId
-                    LEFT JOIN mkt._uvMarketProduct PT ON PT.StockLink=LIN.DelLineStockId
+                    JOIN mkt.DeliveryNoteHeader HEA ON HEA.DelIndex=INV.InvoiceDelNoteId
+                    JOIN mkt.DeliveryNoteLines LIN ON LIN.DelHeaderId=HEA.DelIndex AND LIN.DelLineStockId=INV.SalesStockId
+                    LEFT JOIN mkt._uvMarketStockItem PT ON PT.StockLink=LIN.DelLineStockId
                     JOIN agr.BlockSeasons BS ON BS.IdBlockSeason=LIN.DelLineBlockSeasonId
                     LEFT JOIN cmn._uvProject PJT ON PJT.ProjectLink=BS.BSProjectId
                     {invoice_group_join}

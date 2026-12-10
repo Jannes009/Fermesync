@@ -1,0 +1,36 @@
+Primary/unique keys for legacy Market tables:
+mkt.ZZDeliveryNoteHeader|PK__ZZDelive__A4985285C21E7AEC|PRIMARY_KEY_CONSTRAINT
+mkt.ZZDeliveryNoteHeader|uqc_DelNoteNo|UNIQUE_CONSTRAINT
+mkt.ZZDeliveryNoteLines|PK__ZZDelive__1F675BA38A31C1F5|PRIMARY_KEY_CONSTRAINT
+mkt.ZZDeliveryNoteLines|UNLineIndex|UNIQUE_CONSTRAINT
+mkt.ZZDeliveryNoteLineTotals|PK__ZZDelive__C639AD98D1CDF938|PRIMARY_KEY_CONSTRAINT
+mkt.ZZDeliveryNoteLineTotals|UNDelLineId|UNIQUE_CONSTRAINT
+mkt.ZZDeliveryNoteLineTotals|UNLineTotalIndex|UNIQUE_CONSTRAINT
+mkt.ZZDelQuantities||
+mkt.ZZFreshLinqImport|PK__ZZFreshL__3213E83F3B67EE2B|PRIMARY_KEY_CONSTRAINT
+mkt.ZZInvoiceHeader|PK__ZZInvoic__FF4D96DD88C8284B|PRIMARY_KEY_CONSTRAINT
+mkt.ZZInvoiceHeader|UnqInvClientId|UNIQUE_CONSTRAINT
+mkt.ZZInvoiceLines|PK__ZZInvoic__2F83B31F0850F776|PRIMARY_KEY_CONSTRAINT
+mkt.ZZInvoiceLines|Unique_SaleLineIndex|UNIQUE_CONSTRAINT
+mkt.ZZMarketDataTrn|PK__ZZMarket__3214EC07A7223FBA|PRIMARY_KEY_CONSTRAINT
+mkt.ZZProductBrand|UniqueBrandCode|UNIQUE_CONSTRAINT
+mkt.ZZProductClass|UniqueClassCode|UNIQUE_CONSTRAINT
+mkt.ZZProductSize|UniqueSizeCode|UNIQUE_CONSTRAINT
+mkt.ZZProductStockItem|UC_ProductEvoStockLink|UNIQUE_CONSTRAINT
+mkt.ZZProductStockItem|UC_ProductStockItemCode|UNIQUE_CONSTRAINT
+mkt.ZZProductWeight|UniqueWeightCode|UNIQUE_CONSTRAINT
+mkt.ZZSalesLines||
+mkt.ZZTaxRates|PK__ZZTaxRat__174C750782F68EAD|PRIMARY_KEY_CONSTRAINT
+
+Live primary-key columns:
+agr|BlockSeasons|IdBlockSeason
+mkt|ConnectedServices|Id
+mkt|MarketData|Id
+mkt|ZZDeliveryNoteHeader|DelIndex
+mkt|ZZDeliveryNoteLines|DelLineIndex
+mkt|ZZDeliveryNoteLineTotals|DelLineTotalIndex
+mkt|ZZFreshLinqImport|id
+mkt|ZZInvoiceHeader|InvoiceIndex
+mkt|ZZInvoiceLines|InvoiceLineIndex
+mkt|ZZMarketDataTrn|Id
+mkt|ZZTaxRates|EffectiveDate

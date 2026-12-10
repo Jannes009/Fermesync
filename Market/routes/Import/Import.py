@@ -63,7 +63,7 @@ def get_dockets():
     cursor = conn.cursor()
     cursor.execute("""
         SELECT DocketNumber, QtySold, Price, SalesValue, DateSold
-        FROM [mkt].ZZMarketDataTrn
+        FROM [mkt].MarketDataTrn
         WHERE ConsignmentID = ?
     """, (consignment_id,))
 
@@ -92,8 +92,8 @@ def update_market_del_note_no():
         conn = create_db_connection()
         cursor = conn.cursor()
         cursor.execute("""
-            UPDATE [mkt].ZZMarketDataTrn SET DelNoteNo = ?
-            FROM [mkt].ZZMarketDataTrn
+            UPDATE [mkt].MarketDataTrn SET DelNoteNo = ?
+            FROM [mkt].MarketDataTrn
             WHERE DelNoteNo = ?
         """, (new_del_note_no, old_del_note_no))
         
@@ -209,7 +209,7 @@ def get_consignment_details(consignment_id):
     query = """
     SELECT DISTINCT 
         Product ,Variety ,Class ,Mass_kg ,Size ,QtySent ,Brand ,DelNoteNo
-    FROM [mkt].[ZZMarketDataTrn]
+    FROM [mkt].[MarketDataTrn]
     WHERE ConsignmentID = ?
     """
     
@@ -217,9 +217,9 @@ def get_consignment_details(consignment_id):
     Select 
     LIN.DelLineIndex ,Product ,Variety ,Class ,Mass
 	,Size ,Brand ,DelLineQuantityBags	
-    from [mkt].[ZZDeliveryNoteHeader] HEA
-    JOIN [mkt].[ZZDeliveryNoteLines] LIN on LIN.DelHeaderId = HEA.DelIndex
-    JOIN [mkt].[ZZProductStockItem] STK
+    from [mkt].[DeliveryNoteHeader] HEA
+    JOIN [mkt].[DeliveryNoteLines] LIN on LIN.DelHeaderId = HEA.DelIndex
+    JOIN [mkt].[ProductStockItem] STK
     on STK.ProductEvoStockLink = LIN.DelLineStockId
     Where DelNoteNo = ? and ConsignmentID is NULL
     """
@@ -292,7 +292,7 @@ def match_consignment():
     consignment_id = data.get('consignment_id')
     line_id = data.get('line_id')
     query = """
-    UPDATE [mkt].ZZDeliveryNoteLines
+    UPDATE [mkt].DeliveryNoteLines
     SET ConsignmentID = ?
     WHERE DelLineIndex = ?
     """
@@ -336,7 +336,7 @@ def discard_consignment(consignment_id=None):
         conn = create_db_connection()
         cursor = conn.cursor()
         cursor.execute("""
-            UPDATE [mkt].ZZMarketDataTrn
+            UPDATE [mkt].MarketDataTrn
             SET Deleted = 1
             WHERE ConsignmentID = ?
         """, (consignment_id,))

@@ -3,18 +3,18 @@
 
 def get_header_by_id(entry_id, cursor):
     # Fetch the entry data from [mkt].the header table
-    cursor.execute("SELECT * FROM [mkt].[ZZDeliveryNoteHeader] WHERE [DelIndex] = ?", (entry_id,))
+    cursor.execute("SELECT * FROM [mkt].[DeliveryNoteHeader] WHERE [DelIndex] = ?", (entry_id,))
     entry = cursor.fetchone()
     return entry
 
 def del_note_number_to_del_id(header_number, cursor):
     # Fetch the entry data from [mkt].the header table
-    cursor.execute("SELECT DelIndex FROM [mkt].[ZZDeliveryNoteHeader] WHERE [DelNoteNo] = ?", (header_number,))
+    cursor.execute("SELECT DelIndex FROM [mkt].[DeliveryNoteHeader] WHERE [DelNoteNo] = ?", (header_number,))
     entry = cursor.fetchone()
     return entry
 
 def get_lines_by_foreign_key(foreign_key, cursor):
-    cursor.execute("SELECT * FROM [mkt].[ZZDeliveryNoteLines] WHERE [ZZIDelNoteId] = ?", (foreign_key,))
+    cursor.execute("SELECT * FROM [mkt].[DeliveryNoteLines] WHERE [ZZIDelNoteId] = ?", (foreign_key,))
     products = cursor.fetchall()
     return products
 
@@ -141,7 +141,7 @@ def get_block_season_project(cursor, block_season_id, project_ids=None):
 def get_products(cursor):
     query = """
     SELECT StockLink, [ProductCode] + '-' + [ProductDescription] AS display_name 
-    FROM [mkt].[_uvMarketProduct]
+    FROM [mkt].[_uvMarketStockItem]
     ORDER BY display_name
     """
     cursor.execute(query)
@@ -174,7 +174,7 @@ def project_link_to_production_unit_name(projectLink,cursor):
     return production_unit_name
 
 def get_stock_id(lineId, cursor):
-    query = "SELECT [DelLineStockId] FROM [mkt].[ZZDeliveryNoteLines] WHERE [DelLineIndex] = ?"
+    query = "SELECT [DelLineStockId] FROM [mkt].[DeliveryNoteLines] WHERE [DelLineIndex] = ?"
     cursor.execute(query, (lineId,))
     row = cursor.fetchone()
     
@@ -183,13 +183,13 @@ def get_stock_id(lineId, cursor):
     return None  # Return None if no matching row is found
 
 def get_stock_name(stockId, cursor):
-    query = "Select ProductDescription from [mkt].[_uvMarketProduct] Where StockLink = ?"
+    query = "Select ProductDescription from [mkt].[_uvMarketStockItem] Where StockLink = ?"
     cursor.execute(query,(stockId,))
     name = cursor.fetchone()
     return name
 
 def get_invoice_id(invoiceNumber, cursor):
-    query = "Select InvoiceIndex from [mkt].[ZZInvoiceHeader] Where InvoiceNo = ?"
+    query = "Select InvoiceIndex from [mkt].[InvoiceHeader] Where InvoiceNo = ?"
     cursor.execute(query,(invoiceNumber,))
     invoice_id = cursor.fetchone()
     return int(invoice_id[0])
