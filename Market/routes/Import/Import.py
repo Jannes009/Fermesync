@@ -215,7 +215,7 @@ def get_consignment_details(consignment_id):
     
     matches_query = """
     Select 
-    LIN.DelLineIndex ,Product ,Variety ,Class ,Mass
+    LIN.DelLineIndex ,Crop ,Variety ,Class ,Mass
 	,Size ,Brand ,DelLineQuantityBags	
     from [mkt].[DeliveryNoteHeader] HEA
     JOIN [mkt].[DeliveryNoteLines] LIN on LIN.DelHeaderId = HEA.DelIndex
