@@ -4,6 +4,11 @@ from Core.auth import create_db_connection
 from . import agri_bp
 
 
+def _iso_week_key(value):
+    iso_year, iso_week, _ = value.isocalendar()
+    return f"{iso_year}-{iso_week:02d}"
+
+
 @agri_bp.route('/ibt/popup', methods=['GET'])
 @login_required
 def ibt_popup():
@@ -19,13 +24,7 @@ def ibt_weeks():
     today = datetime.now()
     for i in range(6):  # current week + 5 future weeks
         dt = today + timedelta(weeks=i)
-        date = datetime(dt.year, dt.month, dt.day)
-        day_num = date.weekday() or 7
-        date = date - timedelta(days=day_num - 1)
-        year_start = datetime(date.year, 1, 1)
-        week_no = ((date - year_start).days // 7) + 1
-        week_str = f"{date.year}-{str(week_no).zfill(2)}"
-        weeks.append(week_str)
+        weeks.append(_iso_week_key(dt))
     return jsonify({'success': True, 'weeks': weeks})
 
 
