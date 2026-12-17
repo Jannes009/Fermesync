@@ -1,285 +1,550 @@
 document.addEventListener('DOMContentLoaded', () => {
   const editBtn = document.getElementById('edit-chemstock-btn');
   const modal = document.getElementById('edit-chemstock-modal');
+  if (!editBtn || !modal) return;
+
   const cancelBtn = document.getElementById('cancel-edit-chemstock');
+  const closeBtn = document.getElementById('close-edit-chemstock');
   const saveBtn = document.getElementById('save-edit-chemstock');
   const addCropBtn = document.getElementById('add-crop-row');
   const cropRows = document.getElementById('crop-rows');
-  const inputActive = document.getElementById('edit-active');
-  inputActive.multiple = true;
-  inputActive.size = 4;
+  const ingredientSearch = document.getElementById('edit-active-search');
+  const ingredientChips = document.getElementById('edit-active-chips');
+  const ingredientOptions = document.getElementById('edit-active-options');
   const inputColour = document.getElementById('edit-colour');
   const inputRegistration = document.getElementById('edit-registration');
+  const message = document.getElementById('chemstock-message');
+  const loading = document.getElementById('chemstock-loading');
+  const formContent = document.getElementById('chemstock-form-content');
 
-  if (!editBtn) return;
+  let options = null;
+  let selectedIngredients = new Map();
+  let dirty = false;
+  let saving = false;
+  let chemstock = CHEMSTOCK;
 
-  let OPTIONS = null;
-
-  function createCropRow(crop) {
-    const row = document.createElement('div');
-    row.className = 'crop-row';
-
-    function field(labelText, control) {
-      const wrapper = document.createElement('div');
-      wrapper.className = 'chemstock-field';
-      const label = document.createElement('label');
-      label.className = 'chemstock-field-label';
-      label.textContent = labelText;
-      control.classList.add('chemstock-control');
-      wrapper.appendChild(label);
-      wrapper.appendChild(control);
-      return wrapper;
-    }
-
-    // Crop select
-    const cropSelect = document.createElement('select');
-    cropSelect.style.padding = '8px';
-    cropSelect.style.border = '1px solid var(--border)';
-    cropSelect.style.borderRadius = '6px';
-    cropSelect.innerHTML = '<option value="">(select crop)</option>';
-    (OPTIONS?.crops || []).forEach(o => {
-      const opt = document.createElement('option');
-      opt.value = o.IdCrop || o.idCrop || o.id || o[0];
-      opt.textContent = o.CropDescription || o.CropCode || o.cCrop || Object.values(o).join(' ');
-      cropSelect.appendChild(opt);
-    });
-    if (crop && (crop.CropId || crop.CropDescription)) {
-      // prefer preselect by id, fallback to text
-      if (crop.CropId) {
-        Array.from(cropSelect.options).forEach(opt => { if (String(opt.value) === String(crop.CropId)) opt.selected = true; });
-      } else {
-        Array.from(cropSelect.options).forEach(opt => { if (opt.textContent === crop.CropDescription) opt.selected = true; });
-      }
-    }
-
-    // Type select
-    const typeSelect = document.createElement('select');
-    typeSelect.style.padding = '8px';
-    typeSelect.style.border = '1px solid var(--border)';
-    typeSelect.style.borderRadius = '6px';
-    typeSelect.innerHTML = '<option value="">(select type)</option>';
-    (OPTIONS?.types || []).forEach(t => {
-      const typeText = (typeof t === 'string') ? t : (t.StkCrpType || t.StkCrpType || t.type || Object.values(t)[0]);
-      const opt = document.createElement('option');
-      opt.value = typeText || '';
-      opt.textContent = typeText || '';
-      typeSelect.appendChild(opt);
-    });
-    if (crop && crop.Type) {
-      Array.from(typeSelect.options).forEach(opt => { if (opt.value === crop.Type) opt.selected = true; });
-    }
-
-    // Function input (free-text)
-    const funcInput = document.createElement('input');
-    funcInput.placeholder = 'Function';
-    funcInput.style.padding = '8px';
-    funcInput.style.border = '1px solid var(--border)';
-    funcInput.style.borderRadius = '6px';
-    funcInput.value = crop?.Function || '';
-
-    // Withholding period input
-    const withholdingInput = document.createElement('input');
-    withholdingInput.type = 'number';
-    withholdingInput.min = '0';
-    withholdingInput.step = '1';
-    withholdingInput.placeholder = 'Days';
-    withholdingInput.style.padding = '8px';
-    withholdingInput.style.border = '1px solid var(--border)';
-    withholdingInput.style.borderRadius = '6px';
-    withholdingInput.value = crop?.WithholdingPeriod === '-' ? '' : (crop?.WithholdingPeriod || '');
-
-    const removeBtn = document.createElement('button');
-    removeBtn.type = 'button';
-    removeBtn.className = 'btn-ghost';
-    removeBtn.textContent = 'Remove';
-    removeBtn.addEventListener('click', () => row.remove());
-
-    row.appendChild(field('Crop', cropSelect));
-    row.appendChild(field('Type', typeSelect));
-    row.appendChild(field('Function', funcInput));
-    row.appendChild(field('Withholding (days)', withholdingInput));
-    row.appendChild(removeBtn);
-
-    return row;
+  function showMessage(text) {
+    message.textContent = text || '';
+    message.classList.toggle('visible', Boolean(text));
   }
 
-  function openModal() {
-    (async function(){
-      try {
-        if (!OPTIONS) {
-          const optRes = await fetch('/inventory/product/chemstock_options', { method: 'GET' });
-          const optJson = await optRes.json();
-          OPTIONS = optJson || {};
-        }
-      } catch (err) {
-        console.error('Failed to load options', err);
-        OPTIONS = {};
+  function markDirty() {
+    dirty = true;
+  }
+
+  function ingredientName(item) {
+    return item.ChemActIngredient || item.name || '';
+  }
+
+  function ingredientId(item) {
+    return item.IdChemAct || item.id;
+  }
+
+  function renderIngredientPicker() {
+    ingredientChips.replaceChildren();
+    selectedIngredients.forEach((name, id) => {
+      const chip = document.createElement('span');
+      chip.className = 'ingredient-chip';
+      const label = document.createElement('span');
+      label.textContent = name;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'ingredient-chip-remove';
+      remove.setAttribute('aria-label', `Remove ${name}`);
+      remove.title = `Remove ${name}`;
+      const icon = document.createElement('i');
+      icon.className = 'fas fa-times';
+      icon.setAttribute('aria-hidden', 'true');
+      remove.appendChild(icon);
+      remove.addEventListener('click', () => {
+        selectedIngredients.delete(id);
+        renderIngredientPicker();
+        markDirty();
+      });
+      chip.append(label, remove);
+      ingredientChips.appendChild(chip);
+    });
+
+    const query = ingredientSearch.value.trim().toLocaleLowerCase();
+    const matches = (options?.active_ingredients || []).filter(item => {
+      const id = String(ingredientId(item));
+      return !selectedIngredients.has(id) && ingredientName(item).toLocaleLowerCase().includes(query);
+    });
+    ingredientOptions.replaceChildren();
+    if (!matches.length) {
+      const empty = document.createElement('div');
+      empty.className = 'ingredient-empty';
+      empty.textContent = options?.active_ingredients?.length
+        ? 'No matching active ingredients.'
+        : 'No active ingredients are available.';
+      ingredientOptions.appendChild(empty);
+    } else {
+      matches.forEach(item => {
+        const id = String(ingredientId(item));
+        const name = ingredientName(item);
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.className = 'ingredient-option';
+        option.setAttribute('role', 'option');
+        option.textContent = name;
+        option.addEventListener('click', () => {
+          if (!selectedIngredients.has(id)) selectedIngredients.set(id, name);
+          ingredientSearch.value = '';
+          ingredientOptions.hidden = true;
+          renderIngredientPicker();
+          markDirty();
+        });
+        ingredientOptions.appendChild(option);
+      });
+    }
+  }
+
+  function cropOptionId(item) {
+    return item.IdCrop || item.id;
+  }
+
+  function cropOptionDescription(item) {
+    return item.CropDescription || item.description || item.CropCode || '';
+  }
+
+  function typeOptionValue(item) {
+    return typeof item === 'string' ? item : (item.StkCrpType || item.type || '');
+  }
+
+  function addSelectOptions(select, items, valueFor, textFor) {
+    items.forEach(item => {
+      const value = valueFor(item);
+      if (value === null || value === undefined || value === '') return;
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = textFor(item);
+      select.appendChild(option);
+    });
+  }
+
+  function createInlineEditor(placeholder, actionText, onAdd) {
+    const editor = document.createElement('div');
+    editor.className = 'inline-editor';
+    editor.hidden = true;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', placeholder);
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'btn-primary chemstock-inline-submit';
+    action.textContent = actionText;
+    action.addEventListener('click', () => onAdd(input, action));
+    editor.append(input, action);
+    return editor;
+  }
+
+  async function createCrop(input, action, cropSelect, editor) {
+    const description = input.value.trim();
+    if (!description) {
+      showMessage('Enter a crop description before choosing Add crop.');
+      input.focus();
+      return;
+    }
+
+    action.disabled = true;
+    const originalText = action.textContent;
+    action.textContent = 'Adding...';
+    showMessage('');
+    try {
+      const response = await fetch('/market/maintanance/add-item', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fieldType: 'product',
+          newCode: '',
+          newDescription: description
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.crop) {
+        throw new Error(result.error || result.message || 'Could not create the crop.');
       }
 
-      // populate selects
-      inputActive.innerHTML = '<option value="">(none)</option>';
-      console.log('OPTIONS.active_ingredients:', OPTIONS.active_ingredients);
-      (OPTIONS.active_ingredients || []).forEach(a => {
-        const opt = document.createElement('option');
-        opt.value = a.IdChemAct || a.id || a.idUnits || a[0];
-        opt.textContent = a.ChemActIngredient || a.name || Object.values(a).join(' ');
-        inputActive.appendChild(opt);
-      });
-      const activeIds = CHEMSTOCK.ActiveIngredientIds || (CHEMSTOCK.ActiveIngredientId ? [CHEMSTOCK.ActiveIngredientId] : []);
-      Array.from(inputActive.options).forEach(option => {
-        option.selected = activeIds.map(String).includes(option.value);
-      });
-
-      inputColour.innerHTML = '<option value="">(none)</option>';
-      (OPTIONS.colour_codes || []).forEach(c => {
-        const opt = document.createElement('option');
-        opt.value = c.IdChemCol || c.id || c[0];
-        opt.textContent = c.ChemColCode || c.code || Object.values(c).join(' ');
-        inputColour.appendChild(opt);
-      });
-      if (CHEMSTOCK.ColourCodeId) {
-        inputColour.value = CHEMSTOCK.ColourCodeId;
-      } else if (CHEMSTOCK.ColourCode) {
-        Array.from(inputColour.options).forEach(o => { if (o.textContent === CHEMSTOCK.ColourCode) o.selected = true; });
+      const crop = result.crop;
+      options.crops = options.crops || [];
+      if (!options.crops.some(item => String(cropOptionId(item)) === String(crop.id))) {
+        options.crops.push({
+          IdCrop: crop.id,
+          CropCode: crop.code,
+          CropDescription: crop.description
+        });
+        const option = document.createElement('option');
+        option.value = crop.id;
+        option.textContent = crop.description;
+        cropSelect.appendChild(option);
       }
+      cropSelect.value = String(crop.id);
+      input.value = '';
+      editor.hidden = true;
+      action.textContent = originalText;
+      markDirty();
+      if (!result.created) showMessage('That crop already exists and has been selected.');
+    } catch (error) {
+      showMessage(error.message || 'Could not create the crop.');
+    } finally {
+      action.disabled = false;
+      action.textContent = originalText;
+    }
+  }
 
-      inputRegistration.value = CHEMSTOCK.RegNumber || '';
-      cropRows.innerHTML = '';
-      (CHEMSTOCK.Crops || []).forEach(c => cropRows.appendChild(createCropRow(c)));
-      modal.style.display = 'flex';
+  function addType(input, action, typeSelect, editor) {
+    const value = input.value.trim();
+    if (!value) {
+      showMessage('Enter a type before choosing Add type.');
+      input.focus();
+      return;
+    }
+    const existing = Array.from(typeSelect.options).find(
+      option => option.value.toLocaleLowerCase() === value.toLocaleLowerCase()
+    );
+    if (!existing) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = value;
+      typeSelect.appendChild(option);
+    }
+    typeSelect.value = existing ? existing.value : value;
+    input.value = '';
+    editor.hidden = true;
+    showMessage('');
+    markDirty();
+  }
 
-      // create add button if not present
-      if (!document.getElementById('add-active-btn')) {
-        const addBtn = document.createElement('button');
-        addBtn.type = 'button';
-        addBtn.id = 'add-active-btn';
-        addBtn.className = 'btn-primary';
-        addBtn.textContent = 'Add';
-        addBtn.style.margin = '4px';
-        addBtn.style.padding = '8px 10px';
-        addBtn.addEventListener('click', openAddActiveModal);
-        inputActive.parentNode.appendChild(addBtn);
+  function createCropCard(crop = {}) {
+    const card = document.createElement('article');
+    card.className = 'crop-row';
+
+    const heading = document.createElement('div');
+    heading.className = 'crop-row-header';
+    const title = document.createElement('h5');
+    title.className = 'crop-row-title';
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'chemstock-icon-button danger';
+    remove.setAttribute('aria-label', 'Remove crop registration');
+    remove.title = 'Remove crop registration';
+    const removeIcon = document.createElement('i');
+    removeIcon.className = 'fas fa-trash-alt';
+    removeIcon.setAttribute('aria-hidden', 'true');
+    remove.appendChild(removeIcon);
+    remove.addEventListener('click', () => {
+      card.remove();
+      updateCropCardTitles();
+      markDirty();
+    });
+    heading.append(title, remove);
+
+    const fields = document.createElement('div');
+    fields.className = 'crop-row-fields';
+
+    const cropField = document.createElement('div');
+    cropField.className = 'chemstock-field';
+    const cropLabel = document.createElement('label');
+    cropLabel.textContent = 'Crop';
+    const cropActions = document.createElement('div');
+    cropActions.className = 'crop-select-actions';
+    const cropSelect = document.createElement('select');
+    cropSelect.className = 'chemstock-control';
+    cropSelect.appendChild(new Option('Select a crop', ''));
+    addSelectOptions(cropSelect, options?.crops || [], cropOptionId, cropOptionDescription);
+    const addCropToggle = document.createElement('button');
+    addCropToggle.type = 'button';
+    addCropToggle.className = 'chemstock-icon-button';
+    addCropToggle.setAttribute('aria-label', 'Add new crop');
+    addCropToggle.title = 'Add new crop';
+    const addCropIcon = document.createElement('i');
+    addCropIcon.className = 'fas fa-plus';
+    addCropIcon.setAttribute('aria-hidden', 'true');
+    addCropToggle.appendChild(addCropIcon);
+    const cropEditor = createInlineEditor('Crop description', 'Add crop', (input, action) => {
+      createCrop(input, action, cropSelect, cropEditor);
+    });
+    addCropToggle.addEventListener('click', () => {
+      cropEditor.hidden = !cropEditor.hidden;
+      if (!cropEditor.hidden) cropEditor.querySelector('input').focus();
+    });
+    cropActions.append(cropSelect, addCropToggle);
+    cropLabel.htmlFor = `crop-${Math.random().toString(36).slice(2)}`;
+    cropSelect.id = cropLabel.htmlFor;
+    cropField.append(cropLabel, cropActions, cropEditor);
+
+    const typeField = document.createElement('div');
+    typeField.className = 'chemstock-field';
+    const typeLabel = document.createElement('label');
+    typeLabel.textContent = 'Type';
+    const typeActions = document.createElement('div');
+    typeActions.className = 'crop-select-actions';
+    const typeSelect = document.createElement('select');
+    typeSelect.className = 'chemstock-control';
+    typeSelect.appendChild(new Option('Select a type', ''));
+    addSelectOptions(typeSelect, options?.types || [], typeOptionValue, typeOptionValue);
+    const addTypeToggle = document.createElement('button');
+    addTypeToggle.type = 'button';
+    addTypeToggle.className = 'chemstock-icon-button';
+    addTypeToggle.setAttribute('aria-label', 'Add new type');
+    addTypeToggle.title = 'Add new type';
+    const addTypeIcon = document.createElement('i');
+    addTypeIcon.className = 'fas fa-plus';
+    addTypeIcon.setAttribute('aria-hidden', 'true');
+    addTypeToggle.appendChild(addTypeIcon);
+    const typeEditor = createInlineEditor('Type name', 'Add type', (input, action) => {
+      addType(input, action, typeSelect, typeEditor);
+    });
+    addTypeToggle.addEventListener('click', () => {
+      typeEditor.hidden = !typeEditor.hidden;
+      if (!typeEditor.hidden) typeEditor.querySelector('input').focus();
+    });
+    typeActions.append(typeSelect, addTypeToggle);
+    typeLabel.htmlFor = `type-${Math.random().toString(36).slice(2)}`;
+    typeSelect.id = typeLabel.htmlFor;
+    typeField.append(typeLabel, typeActions, typeEditor);
+
+    const functionField = document.createElement('div');
+    functionField.className = 'chemstock-field';
+    const functionLabel = document.createElement('label');
+    functionLabel.textContent = 'Function';
+    const functionInput = document.createElement('input');
+    functionInput.type = 'text';
+    functionInput.className = 'chemstock-control';
+    functionInput.placeholder = 'e.g. Herbicide';
+    functionLabel.htmlFor = `function-${Math.random().toString(36).slice(2)}`;
+    functionInput.id = functionLabel.htmlFor;
+    functionField.append(functionLabel, functionInput);
+
+    const withholdingField = document.createElement('div');
+    withholdingField.className = 'chemstock-field';
+    const withholdingLabel = document.createElement('label');
+    withholdingLabel.textContent = 'Withholding Period';
+    const withholdingInput = document.createElement('input');
+    withholdingInput.type = 'text';
+    withholdingInput.className = 'chemstock-control';
+    withholdingInput.placeholder = 'e.g. 7 days';
+    withholdingLabel.htmlFor = `withholding-${Math.random().toString(36).slice(2)}`;
+    withholdingInput.id = withholdingLabel.htmlFor;
+    withholdingField.append(withholdingLabel, withholdingInput);
+
+    cropSelect.value = crop.CropId ? String(crop.CropId) : '';
+    typeSelect.value = crop.Type || '';
+    if (crop.Type && !Array.from(typeSelect.options).some(option => option.value === crop.Type)) {
+      const savedType = new Option(crop.Type, crop.Type);
+      typeSelect.appendChild(savedType);
+      typeSelect.value = crop.Type;
+    }
+    functionInput.value = crop.Function || '';
+    withholdingInput.value = crop.WithholdingPeriod === '-' ? '' : (crop.WithholdingPeriod || '');
+
+    [cropSelect, typeSelect, functionInput, withholdingInput].forEach(control => {
+      control.addEventListener('change', markDirty);
+      control.addEventListener('input', markDirty);
+    });
+    fields.append(cropField, typeField, functionField, withholdingField);
+    card.append(heading, fields);
+    updateCropCardTitles();
+    return card;
+  }
+
+  function updateCropCardTitles() {
+    Array.from(cropRows.querySelectorAll('.crop-row-title')).forEach((title, index) => {
+      title.textContent = `Registration ${index + 1}`;
+    });
+  }
+
+  function populateOptions() {
+    inputColour.replaceChildren(new Option('Select a colour code', ''));
+    addSelectOptions(
+      inputColour,
+      options?.colour_codes || [],
+      item => item.IdChemCol || item.id,
+      item => item.ChemColCode || item.code || ''
+    );
+    inputColour.value = chemstock.ColourCodeId ? String(chemstock.ColourCodeId) : '';
+    inputRegistration.value = chemstock.RegNumber || '';
+
+    selectedIngredients = new Map();
+    const selectedIds = new Set((chemstock.ActiveIngredientIds || []).map(String));
+    (options?.active_ingredients || []).forEach(item => {
+      const id = String(ingredientId(item));
+      if (selectedIds.has(id)) selectedIngredients.set(id, ingredientName(item));
+    });
+    renderIngredientPicker();
+    cropRows.replaceChildren();
+    (chemstock.Crops || []).forEach(crop => cropRows.appendChild(createCropCard(crop)));
+  }
+
+  async function openModal() {
+    modal.style.display = 'flex';
+    dirty = false;
+    let loaded = false;
+    showMessage('');
+    formContent.hidden = true;
+    loading.hidden = false;
+    saveBtn.disabled = true;
+    try {
+      const response = await fetch('/inventory/product/chemstock_options');
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Could not load ChemStock options.');
       }
-    })();
+      options = result;
+      populateOptions();
+      formContent.hidden = false;
+      loaded = true;
+    } catch (error) {
+      showMessage(error.message || 'Could not load ChemStock options.');
+    } finally {
+      loading.hidden = true;
+      saveBtn.disabled = !loaded;
+    }
   }
 
   function closeModal() {
+    if (saving) return;
+    if (dirty && !window.confirm('Discard your unsaved ChemStock changes?')) return;
     modal.style.display = 'none';
+    ingredientOptions.hidden = true;
+    dirty = false;
   }
 
-  // Small modal for adding an active ingredient
-  function openAddActiveModal() {
-    // If modal exists, show it
-    let small = document.getElementById('add-active-modal');
-    if (!small) {
-      small = document.createElement('div');
-      small.id = 'add-active-modal';
-      small.style.position = 'fixed';
-      small.style.right = '20px';
-      small.style.top = '120px';
-      small.style.zIndex = 11000;
-      small.style.background = '#fff';
-      small.style.border = '1px solid rgba(0,0,0,0.08)';
-      small.style.borderRadius = '8px';
-      small.style.boxShadow = '0 6px 20px rgba(0,0,0,0.12)';
-      small.style.padding = '12px';
-      small.innerHTML = `
-        <div style="font-weight:700;margin-bottom:8px;">New Active Ingredient</div>
-        <input id="new-active-name" placeholder="e.g. Glyphosate" style="padding:8px;border:1px solid #ddd;border-radius:6px;width:220px;margin-bottom:8px;" />
-        <div style="display:flex;gap:8px;justify-content:flex-end;">
-          <button id="cancel-new-active" class="btn-ghost" style="padding:6px 10px;">Cancel</button>
-          <button id="save-new-active" class="btn-primary" style="padding:6px 10px;">Save</button>
-        </div>
-      `;
-      document.body.appendChild(small);
-      document.getElementById('cancel-new-active').addEventListener('click', () => small.remove());
-      document.getElementById('save-new-active').addEventListener('click', async () => {
-        const name = document.getElementById('new-active-name').value.trim();
-        if (!name) return alert('Please enter a name');
-        try {
-          const res = await request('/inventory/product/chemstock/add-active-ingredient', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name })
-          });
-          const data = await res.json();
-          if (!res.ok || !data.success) {
-            return alert(data.message || 'Failed to add');
-          }
-          // Refresh options and select the new one
-          const opt = document.createElement('option');
-          opt.value = data.id;
-          opt.textContent = data.name;
-          inputActive.appendChild(opt);
-          Array.from(inputActive.options).forEach(option => {
-            if (String(option.value) === String(data.id)) option.selected = true;
-          });
-          // remove small modal
-          small.remove();
-        } catch (err) {
-          console.error(err);
-          alert('Failed to create active ingredient');
-        }
+  function renderSavedChemstock(value) {
+    document.getElementById('reg-active').textContent =
+      value.ActiveIngredients?.join(' + ') || value.ActiveIngredient || '—';
+    document.getElementById('reg-colour').textContent = value.ColourCode || '—';
+    document.getElementById('reg-number').textContent = value.RegNumber || '—';
+    const wrapper = document.getElementById('reg-crops-wrap');
+    wrapper.replaceChildren();
+    if (!value.Crops?.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No crop registrations on file.';
+      wrapper.appendChild(empty);
+      return;
+    }
+
+    const container = document.createElement('div');
+    container.className = 'table-container';
+    const table = document.createElement('table');
+    table.className = 'table-compact';
+    const head = document.createElement('thead');
+    const headerRow = document.createElement('tr');
+    ['Crop', 'Type', 'Function', 'Withholding Period'].forEach(text => {
+      const cell = document.createElement('th');
+      cell.textContent = text;
+      headerRow.appendChild(cell);
+    });
+    head.appendChild(headerRow);
+    const body = document.createElement('tbody');
+    value.Crops.forEach(crop => {
+      const row = document.createElement('tr');
+      [crop.CropDescription, crop.Type, crop.Function, crop.WithholdingPeriod].forEach(text => {
+        const cell = document.createElement('td');
+        cell.textContent = text || '—';
+        row.appendChild(cell);
       });
+      body.appendChild(row);
+    });
+    table.append(head, body);
+    container.appendChild(table);
+    wrapper.appendChild(container);
+  }
+
+  async function saveChemstock() {
+    if (saving) return;
+    showMessage('');
+    const cards = Array.from(cropRows.querySelectorAll('.crop-row'));
+    const crops = [];
+    for (const card of cards) {
+      const crop = card.querySelector('.crop-row-fields select:first-of-type');
+      const selects = card.querySelectorAll('.crop-row-fields select');
+      const inputs = card.querySelectorAll('.crop-row-fields input.chemstock-control');
+      if (!crop.value) {
+        showMessage('Choose a crop for every crop registration.');
+        crop.focus();
+        return;
+      }
+      crops.push({
+        crop: crop.value,
+        type: selects[1]?.value || '',
+        function: inputs[0]?.value.trim() || '',
+        withholding: inputs[1]?.value.trim() || ''
+      });
+    }
+
+    const payload = {
+      active_ingredient_ids: Array.from(selectedIngredients.keys()),
+      colour_code: inputColour.value || null,
+      registration_number: inputRegistration.value.trim() || null,
+      crops
+    };
+
+    saving = true;
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Saving...';
+    modal.setAttribute('aria-busy', 'true');
+    try {
+      const response = await fetch(`/inventory/product/${PRODUCT_STOCK_LINK}/update-chemstock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Failed to save ChemStock details.');
+      }
+      chemstock = result.chemstock;
+      renderSavedChemstock(chemstock);
+      dirty = false;
+      modal.style.display = 'none';
+    } catch (error) {
+      showMessage(error.message || 'Failed to save ChemStock details.');
+    } finally {
+      saving = false;
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Save changes';
+      modal.removeAttribute('aria-busy');
     }
   }
 
   editBtn.addEventListener('click', openModal);
   cancelBtn.addEventListener('click', closeModal);
-  addCropBtn.addEventListener('click', (e) => {
-    e.preventDefault();
-    cropRows.appendChild(createCropRow({}));
+  closeBtn.addEventListener('click', closeModal);
+  addCropBtn.addEventListener('click', () => {
+    cropRows.appendChild(createCropCard());
+    markDirty();
   });
-
-  saveBtn.addEventListener('click', async () => {
-    const payload = {
-      active_ingredient_ids: Array.from(inputActive.selectedOptions)
-        .map(option => option.value)
-        .filter(value => value),
-      colour_code: inputColour.value || null,
-      registration_number: inputRegistration.value.trim() || null,
-      crops: []
-    };
-
-    for (const r of cropRows.querySelectorAll('.crop-row')) {
-      const selects = r.querySelectorAll('select');
-      const inputs = r.querySelectorAll('input');
-      const cropVal = selects[0]?.value || '';
-      const type = selects[1]?.value || '';
-      const func = inputs[0]?.value?.trim() || '';
-      const withholding = inputs[1]?.value.trim() || '';
-      if (!cropVal) continue;
-      payload.crops.push({ crop: cropVal, type: type, function: func, withholding: withholding });
+  saveBtn.addEventListener('click', saveChemstock);
+  inputColour.addEventListener('change', markDirty);
+  inputRegistration.addEventListener('input', markDirty);
+  ingredientSearch.addEventListener('focus', () => {
+    ingredientOptions.hidden = false;
+    renderIngredientPicker();
+  });
+  ingredientSearch.addEventListener('input', () => {
+    ingredientOptions.hidden = false;
+    renderIngredientPicker();
+  });
+  ingredientSearch.addEventListener('keydown', event => {
+    if (event.key === 'Escape') ingredientOptions.hidden = true;
+    if (event.key === 'ArrowDown') ingredientOptions.querySelector('button')?.focus();
+  });
+  ingredientOptions.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      ingredientOptions.hidden = true;
+      ingredientSearch.focus();
     }
-
-    try {
-      const res = await request(`/inventory/product/${PRODUCT_STOCK_LINK}/update-chemstock`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        alert(data.message || 'Failed to save chemstock');
-        return;
-      }
-      // update UI
-      document.getElementById('reg-active').textContent = data.chemstock.ActiveIngredient || '—';
-      document.getElementById('reg-colour').textContent = data.chemstock.ColourCode || '—';
-      document.getElementById('reg-number').textContent = data.chemstock.RegNumber || '—';
-      const cropsWrap = document.getElementById('reg-crops-wrap');
-      if (data.chemstock.Crops && data.chemstock.Crops.length) {
-        let html = '<div class="table-container"><table class="table-compact"><thead><tr><th>Crop</th><th>Type</th><th>Function</th><th>Withholding Period</th></tr></thead><tbody>';
-        data.chemstock.Crops.forEach(c => {
-          html += `<tr><td>${c.CropDescription}</td><td>${c.Type}</td><td>${c.Function}</td><td>${c.WithholdingPeriod}</td></tr>`;
-        });
-        html += '</tbody></table></div>';
-        cropsWrap.innerHTML = html;
-      } else {
-        cropsWrap.innerHTML = '<div class="empty-state">No crop registrations on file.</div>';
-      }
-      closeModal();
-    } catch (err) {
-      console.error(err);
-      alert('Failed to save chemstock: ' + (err.message || err));
-    }
+  });
+  document.addEventListener('click', event => {
+    if (!event.target.closest('.ingredient-picker')) ingredientOptions.hidden = true;
+  });
+  modal.addEventListener('click', event => {
+    if (event.target === modal) closeModal();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && modal.style.display === 'flex') closeModal();
   });
 });

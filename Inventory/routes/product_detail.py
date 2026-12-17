@@ -1,7 +1,7 @@
 from Inventory.routes import inventory_bp
 from Core.auth import create_db_connection, close_db_connection
 from flask_login import login_required, current_user
-from flask import request, render_template, abort, jsonify
+from flask import request, render_template, abort, jsonify, current_app
 from datetime import datetime, timedelta
 from .qty import format_qty
 
@@ -19,6 +19,15 @@ def row_to_dict(cursor, row):
     if row is None:
         return None
     return {col[0]: getattr(row, col[0], None) for col in cursor.description}
+
+
+def parse_positive_id(value):
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError('ID must be an integer.')
+    parsed = int(value.strip()) if isinstance(value, str) else value
+    if parsed <= 0:
+        raise ValueError('ID must be positive.')
+    return parsed
 
 
 def serialize_date(value):
@@ -306,6 +315,7 @@ def load_chemstock(stock_link):
     if not conn:
         return {
             'ActiveIngredient': None,
+            'ActiveIngredients': [],
             'ActiveIngredientIds': [],
             'ColourCode': None,
             'RegNumber': None,
@@ -320,7 +330,6 @@ def load_chemstock(stock_link):
                 STK.ChemStockLink,
                 STK.IdChemStock,
                 STK.ChemStockRegNumber,
-                ACT.ChemActIngredient,
                 CRP.IdCrop AS CropId,
                 CRP.CropDescription,
                 CLR.IdChemCol AS ChemColId,
@@ -329,13 +338,6 @@ def load_chemstock(stock_link):
                 STKCRP.StkCrpFunctionDef,
                 STKCRP.StkCrpWitholdingPeriodDef
             FROM agr.ChemStock STK
-            LEFT JOIN (
-                SELECT CSAI.CSAIChemStockId,
-                       STRING_AGG(ACT.ChemActIngredient, ' + ') WITHIN GROUP (ORDER BY ACT.ChemActIngredient) AS ChemActIngredient
-                FROM agr.ChemStockActiveIngredient CSAI
-                JOIN agr.ChemActiveIngredient ACT ON ACT.IdChemAct = CSAI.CSAIActiveIngredientId
-                GROUP BY CSAI.CSAIChemStockId
-            ) ACT ON ACT.CSAIChemStockId = STK.IdChemStock
             LEFT JOIN agr.ChemStockCrop STKCRP ON STKCRP.StkCrpChemStockId = STK.IdChemStock
             LEFT JOIN agr.ChemColour CLR ON CLR.IdChemCol = STK.ChemStockColourCodeId
             LEFT JOIN agr.Crop CRP ON CRP.IdCrop = STKCRP.StkCrpCropId
@@ -343,21 +345,27 @@ def load_chemstock(stock_link):
             ORDER BY CRP.CropDescription
         """, (stock_link,))
         rows = [row_to_dict(cur, row) for row in cur.fetchall()]
-        active_ingredient_ids = []
+        active_ingredients = []
         if rows:
             cur.execute("""
-                SELECT CSAIActiveIngredientId
-                FROM agr.ChemStockActiveIngredient
-                WHERE CSAIChemStockId = ?
-                ORDER BY CSAIActiveIngredientId
+                SELECT ACT.IdChemAct, ACT.ChemActIngredient
+                FROM agr.ChemStockActiveIngredient CSAI
+                JOIN agr.ChemActiveIngredient ACT
+                  ON ACT.IdChemAct = CSAI.CSAIActiveIngredientId
+                WHERE CSAI.CSAIChemStockId = ?
+                ORDER BY ACT.ChemActIngredient
             """, (rows[0].get('IdChemStock'),))
-            active_ingredient_ids = [row[0] for row in cur.fetchall()]
+            active_ingredients = [
+                {'id': row[0], 'name': row[1]}
+                for row in cur.fetchall()
+            ]
     finally:
         close_db_connection(conn)
 
     if not rows:
         return {
             'ActiveIngredient': None,
+            'ActiveIngredients': [],
             'ActiveIngredientIds': [],
             'ColourCode': None,
             'RegNumber': None,
@@ -370,18 +378,20 @@ def load_chemstock(stock_link):
         {
             'CropId': row.get('CropId'),
             'CropDescription': row.get('CropDescription') or '-',
-            'Type': row.get('StkCrpType') or '-',
-            'Function': row.get('StkCrpFunctionDef') or '-',
-            'WithholdingPeriod': row.get('StkCrpWitholdingPeriodDef') or '-',
+            'Type': row.get('StkCrpType') or '',
+            'Function': row.get('StkCrpFunctionDef') or '',
+            'WithholdingPeriod': row.get('StkCrpWitholdingPeriodDef') or '',
         }
         for row in rows
-        if row.get('CropDescription')
+        if row.get('CropId') is not None
     ]
 
+    ingredient_names = [item['name'] for item in active_ingredients if item['name']]
     return {
-        'ActiveIngredient': first.get('ChemActIngredient'),
-        'ActiveIngredientId': active_ingredient_ids[0] if active_ingredient_ids else None,
-        'ActiveIngredientIds': active_ingredient_ids,
+        'ActiveIngredient': ' + '.join(ingredient_names) or None,
+        'ActiveIngredients': ingredient_names,
+        'ActiveIngredientId': active_ingredients[0]['id'] if active_ingredients else None,
+        'ActiveIngredientIds': [item['id'] for item in active_ingredients],
         'ColourCode': first.get('ChemColCode'),
         'ColourCodeId': first.get('ChemColId'),
         'RegNumber': first.get('ChemStockRegNumber'),
@@ -394,48 +404,125 @@ def load_chemstock(stock_link):
 @inventory_bp.route('/product/<int:stock_link>/update-chemstock', methods=['POST'])
 @login_required
 def update_chemstock(stock_link):
-    data = request.get_json(silent=True) or {}
-    active_values = data.get('active_ingredient_ids')
-    if active_values is None:
-        active_values = data.get('active_ingredient') or []
-    if not isinstance(active_values, (list, tuple)):
-        active_values = [active_values]
+    if 'WHSE_QTYS' not in (current_user.permissions or []):
+        abort(403)
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'message': 'Invalid ChemStock details.'}), 400
+
+    active_values = data.get('active_ingredient_ids', [])
+    if not isinstance(active_values, list):
+        return jsonify({'success': False, 'message': 'Active ingredient selections must be a list.'}), 400
     try:
-        active_ids = list(dict.fromkeys(int(value) for value in active_values if value not in (None, '')))
+        active_ids = list(dict.fromkeys(
+            parse_positive_id(value) for value in active_values if value not in (None, '')
+        ))
     except (TypeError, ValueError):
         return jsonify({'success': False, 'message': 'Active ingredient IDs must be integers.'}), 400
-    if any(active_id <= 0 for active_id in active_ids):
-        return jsonify({'success': False, 'message': 'Active ingredient IDs must be positive integers.'}), 400
-    colour = (data.get('colour_code') or '').strip() or None
-    reg_number = (data.get('registration_number') or '').strip() or None
-    crops = data.get('crops') or []
+
+    colour_value = data.get('colour_code')
+    try:
+        colour_id = parse_positive_id(colour_value) if colour_value not in (None, '') else None
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'message': 'Choose a valid colour code.'}), 400
+
+    reg_value = data.get('registration_number')
+    if reg_value is not None and not isinstance(reg_value, str):
+        return jsonify({'success': False, 'message': 'Registration number must be text.'}), 400
+    reg_number = reg_value.strip() or None if isinstance(reg_value, str) else None
+
+    crops = data.get('crops', [])
+    if not isinstance(crops, list):
+        return jsonify({'success': False, 'message': 'Crop registrations must be a list.'}), 400
+    normalized_crops = []
+    crop_ids = []
+    registration_keys = set()
+    for crop in crops:
+        if not isinstance(crop, dict):
+            return jsonify({'success': False, 'message': 'Crop registrations are invalid.'}), 400
+        crop_value = crop.get('crop')
+        try:
+            crop_id = parse_positive_id(crop_value)
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'message': 'Choose a valid crop for every registration.'}), 400
+        values = []
+        for field in ('type', 'function', 'withholding'):
+            value = crop.get(field)
+            if value is not None and not isinstance(value, str):
+                return jsonify({'success': False, 'message': 'Crop registration fields must be text.'}), 400
+            values.append(value.strip() or None if isinstance(value, str) else None)
+        key = (crop_id,) + tuple(value.casefold() if value else '' for value in values)
+        if key in registration_keys:
+            return jsonify({'success': False, 'message': 'Duplicate crop registrations are not allowed.'}), 400
+        registration_keys.add(key)
+        crop_ids.append(crop_id)
+        normalized_crops.append((crop_id, values[0], values[2], values[1]))
 
     conn = create_db_connection()
     if not conn:
-        return jsonify({'success': False, 'message': 'DB connection failed'}), 500
+        return jsonify({'success': False, 'message': 'Database connection failed.'}), 500
     cur = conn.cursor()
 
     try:
-          # Ensure ChemStock exists for this stock_link
-        cur.execute("SELECT IdChemStock FROM agr.ChemStock WHERE ChemStockLink = ?", (stock_link,))
+        cur.execute("""
+            SELECT StockLink
+            FROM cmn._uvStockItems
+            WHERE StockLink = ? AND ItemActive = 1
+        """, (stock_link,))
+        if not cur.fetchone():
+            return jsonify({'success': False, 'message': 'Product not found.'}), 404
+
+        def ids_exist(query, ids):
+            if not ids:
+                return True
+            placeholders = ','.join('?' for _ in ids)
+            cur.execute(query.format(placeholders=placeholders), ids)
+            return {int(row[0]) for row in cur.fetchall()} == set(ids)
+
+        if not ids_exist(
+            'SELECT IdChemAct FROM agr.ChemActiveIngredient WHERE IdChemAct IN ({placeholders})',
+            active_ids,
+        ):
+            return jsonify({'success': False, 'message': 'One or more active ingredients are no longer available.'}), 400
+        if colour_id is not None and not ids_exist(
+            'SELECT IdChemCol FROM agr.ChemColour WHERE IdChemCol IN ({placeholders})',
+            [colour_id],
+        ):
+            return jsonify({'success': False, 'message': 'The selected colour code is no longer available.'}), 400
+        if not ids_exist(
+            'SELECT IdCrop FROM agr.Crop WHERE IdCrop IN ({placeholders})',
+            list(dict.fromkeys(crop_ids)),
+        ):
+            return jsonify({'success': False, 'message': 'One or more selected crops are no longer available.'}), 400
+
+        cur.execute("""
+            SELECT IdChemStock
+            FROM agr.ChemStock WITH (UPDLOCK, HOLDLOCK)
+            WHERE ChemStockLink = ?
+        """, (stock_link,))
         row = cur.fetchone()
         if row:
             chem_id = row[0]
         else:
-            # create minimal ChemStock row
-            # attempt to use stock code/name from cmn._uvStockItems
-            cur.execute("SELECT StockCode, StockDescription FROM cmn._uvStockItems WHERE StockLink = ? AND ItemActive = 1", (stock_link,))
+            cur.execute("""
+                SELECT StockCode, StockDescription
+                FROM cmn._uvStockItems
+                WHERE StockLink = ? AND ItemActive = 1
+            """, (stock_link,))
             s = cur.fetchone()
-            code = s[0] if s else f'P{stock_link}'
-            name = s[1] if s else f'Product {stock_link}'
-            cur.execute("INSERT INTO agr.ChemStock (ChemStockLink, ChemStockCode, ChemStockName) VALUES (?, ?, ?)", (stock_link, code, name))
-            conn.commit()
-            cur.execute("SELECT IdChemStock FROM agr.ChemStock WHERE ChemStockLink = ?", (stock_link,))
+            cur.execute("""
+                INSERT INTO agr.ChemStock (ChemStockLink, ChemStockCode, ChemStockName)
+                OUTPUT INSERTED.IdChemStock
+                VALUES (?, ?, ?)
+            """, (stock_link, s[0], s[1]))
             chem_id = cur.fetchone()[0]
 
-        print(chem_id)
-        # Update ChemStock fields
-        cur.execute("UPDATE agr.ChemStock SET ChemStockColourCodeId = ?, ChemStockRegNumber = ? WHERE IdChemStock = ?", (colour, reg_number, chem_id))
+        cur.execute("""
+            UPDATE agr.ChemStock
+            SET ChemStockColourCodeId = ?, ChemStockRegNumber = ?
+            WHERE IdChemStock = ?
+        """, (colour_id, reg_number, chem_id))
         cur.execute("DELETE FROM agr.ChemStockActiveIngredient WHERE CSAIChemStockId = ?", (chem_id,))
         for active_id in active_ids:
             cur.execute("""
@@ -443,114 +530,113 @@ def update_chemstock(stock_link):
                     (CSAIChemStockId, CSAIActiveIngredientId)
                 VALUES (?, ?)
             """, (chem_id, active_id))
-        conn.commit()
-        print(crops)
-        # Replace ChemStockCrop rows
         cur.execute("DELETE FROM agr.ChemStockCrop WHERE StkCrpChemStockId = ?", (chem_id,))
-        for c in crops:
-            crop_val = c.get('crop') or c.get('crop_id') or None
-            typ = c.get('type') or c.get('Type') or None
-            func = c.get('function') or c.get('Function') or None
-            withhold = c.get('withholding') or c.get('WithholdingPeriod') or None
-            # If crop_val is not numeric, try to find crop id by description
-            crop_id = None
-            if crop_val:
-                try:
-                    crop_id = int(crop_val)
-                except Exception:
-                    cur.execute("SELECT IdCrop FROM agr.Crop WHERE CropDescription = ? OR CropCode = ?", (crop_val, crop_val))
-                    cr = cur.fetchone()
-                    if cr:
-                        crop_id = cr[0]
-            cur.execute("INSERT INTO agr.ChemStockCrop (StkCrpChemStockId, StkCrpCropId, StkCrpType, StkCrpWitholdingPeriodDef, StkCrpFunctionDef) VALUES (?, ?, ?, ?, ?)", (chem_id, crop_id, typ, withhold, func))
+        for crop_id, crop_type, withholding, function in normalized_crops:
+            cur.execute("""
+                INSERT INTO agr.ChemStockCrop
+                    (StkCrpChemStockId, StkCrpCropId, StkCrpType,
+                     StkCrpWitholdingPeriodDef, StkCrpFunctionDef)
+                VALUES (?, ?, ?, ?, ?)
+            """, (chem_id, crop_id, crop_type, withholding, function))
         conn.commit()
 
-        # Return updated chemstock structure
-        regs = load_chemstock(stock_link)
+        try:
+            regs = load_chemstock(stock_link)
+        except Exception:
+            current_app.logger.exception(
+                'ChemStock saved for product %s but could not be reloaded.',
+                stock_link,
+            )
+            return jsonify({
+                'success': False,
+                'message': 'ChemStock was saved, but the updated details could not be reloaded.',
+            }), 500
+        if regs.get('ChemStockId') is None:
+            current_app.logger.error(
+                'ChemStock saved for product %s but could not be reloaded.',
+                stock_link,
+            )
+            return jsonify({
+                'success': False,
+                'message': 'ChemStock was saved, but the updated details could not be reloaded.',
+            }), 500
         return jsonify({'success': True, 'chemstock': regs})
 
-    except Exception as e:
+    except Exception:
         conn.rollback()
-        return jsonify({'success': False, 'message': str(e)}), 500
+        current_app.logger.exception('Failed to save ChemStock details for product %s.', stock_link)
+        return jsonify({'success': False, 'message': 'Failed to save ChemStock details.'}), 500
     finally:
-        try:
-            cur.close()
-        except Exception:
-            pass
-        try:
-            conn.close()
-        except Exception:
-            pass
+        close_db_connection(conn, cur)
+
 
 @inventory_bp.route('/product/chemstock_options', methods=['GET'])
 @login_required
 def chemstock_options():
     conn = create_db_connection()
+    if not conn:
+        return jsonify({'success': False, 'message': 'Database connection failed.'}), 500
+
     cur = conn.cursor()
+    try:
+        cur.execute("""
+            SELECT DISTINCT UOM.idUnits, UOM.cUnitCode, UOM.iUnitCategoryID
+            FROM cmn._uvUOM UOM
+            WHERE UOM.cUnitCode IN ('L','Kg')
+            ORDER BY UOM.cUnitCode
+        """)
+        uoms = [row_to_dict(cur, row) for row in cur.fetchall()]
 
-    # Units of measure (stocking units only)
-    cur.execute("""
-        SELECT DISTINCT UOM.idUnits, UOM.cUnitCode, UOM.iUnitCategoryID
-        FROM cmn._uvUOM UOM
-        WHERE UOM.cUnitCode IN ('L','Kg')
-        ORDER BY UOM.cUnitCode
-    """)
-    rows = cur.fetchall()
-    uoms = [row_to_dict(cur, row) for row in rows]
+        cur.execute("""
+            SELECT IdCrop, CropCode, CropDescription
+            FROM agr.Crop
+            ORDER BY CropCode
+        """)
+        crops = [row_to_dict(cur, row) for row in cur.fetchall()]
 
-    # Crops
-    cur.execute("""
-        SELECT IdCrop, CropCode, CropDescription
-        FROM agr.Crop
-        ORDER BY CropCode
-    """)
-    rows = cur.fetchall()
-    crops = [row_to_dict(cur, row) for row in rows]
+        cur.execute("""
+            SELECT IdChemAct, ChemActIngredient
+            FROM agr.ChemActiveIngredient
+            ORDER BY ChemActIngredient
+        """)
+        active_ings = [row_to_dict(cur, row) for row in cur.fetchall()]
 
-    # Active ingredients
-    cur.execute("""
-        SELECT IdChemAct, ChemActIngredient
-        FROM agr.ChemActiveIngredient
-        ORDER BY ChemActIngredient
-    """)
-    rows = cur.fetchall()
-    active_ings = [row_to_dict(cur, row) for row in rows]
+        cur.execute("""
+            SELECT DISTINCT idGrpTbl, Description
+            FROM agr.ChemStock STK
+            JOIN cmn._uvStockGroups GRP ON GRP.idGrpTbl = ChemStockGroupId
+            ORDER BY Description
+        """)
+        groups = [row_to_dict(cur, row) for row in cur.fetchall()]
 
-    cur.execute("""
-        Select Distinct idGrpTbl, Description
-        from [agr].[ChemStock] STK
-        JOIN cmn._uvStockGroups GRP on GRP.idGrpTbl = ChemStockGroupId
-        ORDER BY Description
-    """)
-    rows = cur.fetchall()
-    groups = [row_to_dict(cur, row) for row in rows]
+        cur.execute("""
+            SELECT IdChemCol, ChemColCode
+            FROM agr.ChemColour
+            ORDER BY ChemColCode
+        """)
+        colour_codes = [row_to_dict(cur, row) for row in cur.fetchall()]
 
-    # colour codes
-    cur.execute("""
-        SELECT IdChemCol, ChemColCode
-        FROM agr.ChemColour
-        ORDER BY ChemColCode
-    """)
-    rows = cur.fetchall()
-    colour_codes = [row_to_dict(cur, row) for row in rows]
-
-    # types
-    cur.execute("""
-        Select Distinct StkCrpType
-        from agr.ChemStockCrop
-    """)
-    rows = cur.fetchall()
-    types = [row_to_dict(cur, row) for row in rows]
-    conn.close()
-    return jsonify({
-        'success': True,
-        'uoms': uoms,
-        'crops': crops,
-        'active_ingredients': active_ings,
-        'groups': groups,
-        'colour_codes': colour_codes,
-        'types': types,
-    })
+        cur.execute("""
+            SELECT DISTINCT StkCrpType
+            FROM agr.ChemStockCrop
+            WHERE StkCrpType IS NOT NULL
+            ORDER BY StkCrpType
+        """)
+        types = [row_to_dict(cur, row) for row in cur.fetchall()]
+        return jsonify({
+            'success': True,
+            'uoms': uoms,
+            'crops': crops,
+            'active_ingredients': active_ings,
+            'groups': groups,
+            'colour_codes': colour_codes,
+            'types': types,
+        })
+    except Exception:
+        current_app.logger.exception('Failed to load ChemStock options.')
+        return jsonify({'success': False, 'message': 'Failed to load ChemStock options.'}), 500
+    finally:
+        close_db_connection(conn, cur)
 
 
 @inventory_bp.route('/product/chemstock/add-active-ingredient', methods=['POST'])

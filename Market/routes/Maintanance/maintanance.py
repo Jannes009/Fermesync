@@ -1,9 +1,10 @@
-﻿from flask import jsonify, request, render_template, redirect
+﻿from flask import jsonify, request, render_template, redirect, current_app
 from flask_login import login_required
 from Core.auth import create_db_connection, close_db_connection
 from pyodbc import IntegrityError
 from Market.routes.db_functions import get_products
 import pyodbc as odbc
+import re
 
 from Market.routes import market_bp
 
@@ -160,15 +161,15 @@ def add_item():
         field_type = data['fieldType']
         new_code = data['newCode']
         new_description = data['newDescription']
+
+        if field_type == 'product':
+            return create_crop_record(new_code, new_description)
         
         conn = create_db_connection()
         cursor = conn.cursor()
         
         # Prepare your SQL based on the field_type
-        if field_type == 'product':
-            query = "INSERT INTO [agr].Crop (CropCode, CropDescription) VALUES (?, ?)"
-            id_query = "SELECT IdCrop FROM [agr].Crop WHERE CropCode = ?"
-        elif field_type in ('type', 'variety'):
+        if field_type in ('type', 'variety'):
             query = "INSERT INTO [agr].Variety (VarietyCode, VarietyDescription) VALUES (?, ?)"
             id_query = "SELECT IdVariety FROM [agr].Variety WHERE VarietyCode = ?"
         elif field_type == 'class':
@@ -204,6 +205,123 @@ def add_item():
     except Exception as e:
         print(f"Error: {e}")
         return jsonify({'success': False, 'error': str(e)})
+
+
+def create_crop_record(new_code, new_description):
+    if not isinstance(new_description, str) or not new_description.strip():
+        return jsonify({'success': False, 'error': 'Crop description is required.'}), 400
+    description = new_description.strip()
+    supplied_code = isinstance(new_code, str) and bool(new_code.strip())
+    if new_code not in (None, '') and not isinstance(new_code, str):
+        return jsonify({'success': False, 'error': 'Crop code must be text.'}), 400
+    code = new_code.strip() if supplied_code else None
+
+    conn = create_db_connection()
+    if not conn:
+        return jsonify({'success': False, 'error': 'Database connection failed.'}), 500
+    cursor = conn.cursor()
+    try:
+        cursor.execute("""
+            SELECT COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = 'agr' AND TABLE_NAME = 'Crop'
+              AND COLUMN_NAME IN ('CropCode', 'CropDescription')
+        """)
+        column_lengths = {row[0]: row[1] for row in cursor.fetchall()}
+        if set(column_lengths) != {'CropCode', 'CropDescription'}:
+            raise RuntimeError('Could not inspect the Crop table schema.')
+        description_limit = column_lengths['CropDescription']
+        code_limit = column_lengths['CropCode']
+        if description_limit not in (None, -1) and len(description) > description_limit:
+            return jsonify({'success': False, 'error': 'Crop description is too long.'}), 400
+        if code and code_limit not in (None, -1) and len(code) > code_limit:
+            return jsonify({'success': False, 'error': 'Crop code is too long.'}), 400
+
+        cursor.execute("""
+            DECLARE @lock_result int;
+            EXEC @lock_result = sys.sp_getapplock
+                @Resource = 'Crop-master-data-create',
+                @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction',
+                @LockTimeout = 10000;
+            SELECT @lock_result;
+        """)
+        if cursor.fetchone()[0] < 0:
+            conn.rollback()
+            return jsonify({'success': False, 'error': 'Crop creation is busy. Please try again.'}), 409
+
+        cursor.execute("""
+            SELECT IdCrop, CropCode, CropDescription
+            FROM agr.Crop
+            WHERE LOWER(LTRIM(RTRIM(CropDescription))) = LOWER(?)
+        """, (description,))
+        existing = cursor.fetchone()
+        if existing:
+            conn.rollback()
+            if supplied_code:
+                return jsonify({'success': False, 'error': 'A crop with this description already exists.'}), 409
+            return jsonify({
+                'success': True,
+                'created': False,
+                'crop': {'id': existing[0], 'code': existing[1], 'description': existing[2]},
+            }), 200
+
+        if not code:
+            slug = re.sub(r'[^A-Z0-9]+', '_', description.upper()).strip('_') or 'CROP'
+            if code_limit not in (None, -1):
+                if code_limit < 2:
+                    raise RuntimeError('CropCode column is too short for generated codes.')
+                slug = slug[:code_limit]
+            code = slug
+            suffix = 2
+            while True:
+                cursor.execute("""
+                    SELECT 1
+                    FROM agr.Crop
+                    WHERE UPPER(LTRIM(RTRIM(CropCode))) = UPPER(?)
+                """, (code,))
+                if not cursor.fetchone():
+                    break
+                suffix_text = str(suffix)
+                code = (
+                    slug[:max(1, code_limit - len(suffix_text))] + suffix_text
+                    if code_limit not in (None, -1)
+                    else slug + '_' + suffix_text
+                )
+                suffix += 1
+        else:
+            cursor.execute("""
+                SELECT 1
+                FROM agr.Crop
+                WHERE UPPER(LTRIM(RTRIM(CropCode))) = UPPER(?)
+            """, (code,))
+            if cursor.fetchone():
+                conn.rollback()
+                return jsonify({'success': False, 'error': 'Crop code already exists.'}), 409
+
+        cursor.execute("""
+            INSERT INTO agr.Crop (CropCode, CropDescription)
+            OUTPUT INSERTED.IdCrop
+            VALUES (?, ?)
+        """, (code, description))
+        crop_id = cursor.fetchone()[0]
+        conn.commit()
+        return jsonify({
+            'success': True,
+            'created': True,
+            'crop': {'id': crop_id, 'code': code, 'description': description},
+            'data': ['productCode', 'productDescription', [crop_id, code, description]],
+        }), 201
+    except odbc.IntegrityError:
+        conn.rollback()
+        current_app.logger.exception('Crop creation violated a database constraint.')
+        return jsonify({'success': False, 'error': 'A crop with this code or description already exists.'}), 409
+    except Exception:
+        conn.rollback()
+        current_app.logger.exception('Failed to create a crop master-data record.')
+        return jsonify({'success': False, 'error': 'Failed to create crop.'}), 500
+    finally:
+        close_db_connection(conn, cursor)
 
 @market_bp.route('/maintanance/update_tax_rate', methods=['POST'])
 @login_required
