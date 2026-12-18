@@ -488,7 +488,7 @@ def delivery_note_report_time_series():
     filters = _get_filters()
     where, params = _build_filters(filters)
     sold_where, sold_params = _build_filters(filters, date_alias="S.SalesDate")
-    invoice_where, invoice_params = _build_filters(filters, date_alias="INV.InvoiceDate")
+    invoice_where, invoice_params = _build_filters(filters, date_alias="INV.SalesDate")
     interval = request.args.get("interval", "monthly")
     group_by = request.args.get("group_by", "none")
     cumulative = request.args.get("cumulative", "false").lower() in ("true", "1")
@@ -516,15 +516,15 @@ def delivery_note_report_time_series():
         if interval == "daily":
             period_expression = "CONVERT(varchar(10), HEA.DelDate, 23)"
             sold_period_expression = "CONVERT(varchar(10), S.SalesDate, 23)"
-            invoice_period_expression = "CONVERT(varchar(10), INV.InvoiceDate, 23)"
+            invoice_period_expression = "CONVERT(varchar(10), INV.SalesDate, 23)"
         elif interval == "weekly":
             period_expression = "CONCAT(YEAR(DATEADD(DAY, 26-DATEPART(ISO_WEEK, HEA.DelDate), HEA.DelDate)), '-', RIGHT('0'+CAST(DATEPART(ISO_WEEK, HEA.DelDate) AS varchar(2)),2))"
             sold_period_expression = "CONCAT(YEAR(DATEADD(DAY, 26-DATEPART(ISO_WEEK, S.SalesDate), S.SalesDate)), '-', RIGHT('0'+CAST(DATEPART(ISO_WEEK, S.SalesDate) AS varchar(2)),2))"
-            invoice_period_expression = "CONCAT(YEAR(DATEADD(DAY, 26-DATEPART(ISO_WEEK, INV.InvoiceDate), INV.InvoiceDate)), '-', RIGHT('0'+CAST(DATEPART(ISO_WEEK, INV.InvoiceDate) AS varchar(2)),2))"
+            invoice_period_expression = "CONCAT(YEAR(DATEADD(DAY, 26-DATEPART(ISO_WEEK, INV.SalesDate), INV.SalesDate)), '-', RIGHT('0'+CAST(DATEPART(ISO_WEEK, INV.SalesDate) AS varchar(2)),2))"
         else:
             period_expression = "CONVERT(varchar(7), HEA.DelDate, 23)"
             sold_period_expression = "CONVERT(varchar(7), S.SalesDate, 23)"
-            invoice_period_expression = "CONVERT(varchar(7), INV.InvoiceDate, 23)"
+            invoice_period_expression = "CONVERT(varchar(7), INV.SalesDate, 23)"
         if "delivered" in series:
             cursor.execute(
                 f"""SELECT {period_expression} AS Period,
@@ -560,9 +560,9 @@ def delivery_note_report_time_series():
                            {group_key_expression} AS GroupKey,
                            {group_label_expression} AS GroupLabel,
                            SUM(COALESCE(INV.SalesQty,0)*COALESCE(PT.WeightKgPerUnit,0)) AS Value
-                    FROM mkt._uvMarketInvoiceLines INV
-                    JOIN mkt.DeliveryNoteHeader HEA ON HEA.DelIndex=INV.InvoiceDelNoteId
-                    JOIN mkt.DeliveryNoteLines LIN ON LIN.DelHeaderId=HEA.DelIndex AND LIN.DelLineStockId=INV.SalesStockId
+                    FROM mkt.SalesLines INV
+                    JOIN mkt.DeliveryNoteLines LIN ON LIN.DelLineIndex=INV.SalesDelLineId
+                    JOIN mkt.DeliveryNoteHeader HEA ON HEA.DelIndex=LIN.DelHeaderId
                     LEFT JOIN mkt._uvMarketStockItem PT ON PT.StockLink=LIN.DelLineStockId
                     JOIN agr.BlockSeasons BS ON BS.IdBlockSeason=LIN.DelLineBlockSeasonId
                     LEFT JOIN cmn._uvProject PJT ON PJT.ProjectLink=BS.BSProjectId

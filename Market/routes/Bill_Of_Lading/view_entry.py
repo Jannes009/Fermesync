@@ -177,7 +177,7 @@ def submit_sales_entry():
         #     print("Not enough stock")
         #     return jsonify({'success': False, 'message': 'Not enough stock'})
 
-
+        print(f"Total quantity to be processed: {total_quantity}")
         # try:
         for item in lines:
             lineId = item['lineId']
@@ -227,10 +227,11 @@ def submit_sales_entry():
                         price, stockId, 0, discount, 
                         discountAmnt, gross_amount,
                         market_commission, agent_commission, net_sales, destroyed,))
-
-            cursor.execute("EXEC [mkt].[SIGUpdatePackagingCost]")
-            cursor.execute("EXEC [mkt].[SIGUpdateWeightTransport]")
-            cursor.execute("EXEC [mkt].[SIGUpdateDeliveryNoteLineTotals]")
+        print("Sales entries processed successfully.")
+        cursor.execute("EXEC [mkt].[SIGUpdatePackagingCost]")
+        cursor.execute("EXEC [mkt].[SIGUpdateWeightTransport]")
+        cursor.execute("EXEC [mkt].[SIGUpdateDeliveryNoteLineTotals]")
+        print("Executed SIGUpdatePackagingCost, SIGUpdateWeightTransport, and SIGUpdateDeliveryNoteLineTotals successfully.")
         conn.commit()
     finally:
         cursor.close()
@@ -373,11 +374,6 @@ def save_product():
             @LineId = ?;
         """
         cursor.execute(query, (product_id, line_id))
-        cursor.execute("""
-        EXEC [mkt].[SIGUpdatePackagingCost]
-        EXEC [mkt].[SIGUpdateWeightTransport]
-        EXEC [mkt].[SIGUpdateDeliveryNoteLineTotals]
-        """)
         conn.commit()
         return jsonify({'message': 'Product updated successfully'})
     except Exception as e:
@@ -387,7 +383,7 @@ def save_product():
         conn.close()
 
 @market_bp.route('/api/save_production_unit', methods=['POST'])
-def save_productuction_unit():
+def save_production_unit():
     data = request.get_json()
     line_id = data.get('line_id')
     block_season_id = data.get('unit_id') or data.get('block_season_id')
@@ -949,9 +945,11 @@ def get_order_status(delnote_no):
 
         # Invoice existence
         cursor.execute("""
-            SELECT COUNT(*) 
-            FROM [mkt].InvoiceHeader
-            WHERE InvoiceDelNoteNo = ?
+            SELECT COUNT(1) 
+            FROM mkt.DeliveryNoteHeader DNH
+            JOIN mkt.DeliveryNoteLines DNL on DNL.DelHeaderId = DNH.DelIndex
+            JOIN mkt.SalesLines SAL on SAL.SalesDelLineId = DNL.DelLineIndex
+            WHERE DelNoteNo = ?
         """, (delnote_no,))
         invoice_count = cursor.fetchone()[0]
 

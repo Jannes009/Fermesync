@@ -1,0 +1,224 @@
+{% extends "market_base.html" %}
+
+{% block title %}Sales Order {{ preview.order.order_number if preview else "Preview" }}{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('market.static', filename='Invoice/sales_order_preview.css') }}?{{ filemtime('market', 'Invoice/sales_order_preview.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="sales-order-preview">
+    <header class="preview-page-header">
+        <div>
+            <p class="preview-eyebrow">Market · Saved Evolution data</p>
+            <h1>Sales Order{% if preview %} {{ preview.order.order_number }}{% endif %}</h1>
+        </div>
+        <a class="preview-button secondary" href="{{ url_for('market.sales_order_summary_page') }}">Back to Sales Orders</a>
+    </header>
+
+    {% if error %}
+    <section class="preview-card preview-error" role="alert">
+        <h2>Sales Order unavailable</h2>
+        <p>{{ error }}</p>
+    </section>
+    {% elif preview %}
+    {% set status = preview.completion.status %}
+    <section class="preview-card">
+        <div class="preview-section-heading">
+            <div>
+                <h2>Order details</h2>
+                <p>These values are loaded from the saved Evolution Sales Order.</p>
+            </div>
+            <span class="preview-status status-{{ status|replace('_', '-') }}">
+                {% if status == 'completed' %}Completed
+                {% elif status == 'pending' %}Ready to process
+                {% elif status == 'partial' %}Partially invoiced
+                {% elif status == 'inconsistent' %}Status needs review
+                {% else %}No linked sales lines{% endif %}
+            </span>
+        </div>
+        <dl class="preview-order-details">
+            <div><dt>Evolution order</dt><dd>{{ preview.order.order_number }}</dd></div>
+            <div><dt>External order reference</dt><dd>{{ preview.order.external_order_number or '—' }}</dd></div>
+            <div><dt>Customer / agent</dt><dd>{{ preview.order.customer or '—' }}</dd></div>
+            <div><dt>Order date</dt><dd>{{ preview.order.order_date or '—' }}</dd></div>
+            <div><dt>Delivery note</dt><dd>{{ preview.order.delivery_note or '—' }}</dd></div>
+            <div><dt>Description</dt><dd>{{ preview.order.description or '—' }}</dd></div>
+        </dl>
+    </section>
+
+    <section class="preview-card">
+        <div class="preview-section-heading">
+            <div>
+                <h2>Sales transactions</h2>
+                <p>{{ preview.sales.transaction_count }} transaction(s) · quantity {{ preview.sales.quantity }}</p>
+            </div>
+        </div>
+        <div class="preview-table-scroll">
+            <table class="preview-table">
+                <thead>
+                    <tr>
+                        <th>Item</th><th>Project</th><th>Quantity</th><th>Unit price excl.</th>
+                        <th>Discount</th><th>Discount %</th><th>VAT %</th>
+                        <th>Amount excl.</th><th>VAT</th><th>Amount incl.</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for line in preview.sales.lines %}
+                    <tr>
+                        <td>{{ line.description or '—' }}</td>
+                        <td>{{ line.project or '—' }}</td>
+                        <td>{{ line.quantity or '—' }}</td>
+                        <td>{% if line.unit_selling_price is not none %}R{{ line.unit_selling_price }}{% else %}—{% endif %}</td>
+                        <td>{% if line.discount_amount is not none %}R{{ line.discount_amount }}{% else %}—{% endif %}</td>
+                        <td>{% if line.discount_percentage is not none %}{{ line.discount_percentage }}%{% else %}—{% endif %}</td>
+                        <td>{% if line.tax_rate is not none %}{{ line.tax_rate }}%{% else %}—{% endif %}</td>
+                        <td>{% if line.exclusive_amount is not none %}R{{ line.exclusive_amount }}{% else %}—{% endif %}</td>
+                        <td>{% if line.vat_amount is not none %}R{{ line.vat_amount }}{% else %}—{% endif %}</td>
+                        <td>{% if line.inclusive_amount is not none %}R{{ line.inclusive_amount }}{% else %}—{% endif %}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td class="preview-empty" colspan="10">No sales transactions were classified for this order.</td></tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th colspan="7">Sales total</th>
+                        <th>{% if preview.sales.excluding_vat is not none %}R{{ preview.sales.excluding_vat }}{% else %}—{% endif %}</th>
+                        <th>{% if preview.sales.vat is not none %}R{{ preview.sales.vat }}{% else %}—{% endif %}</th>
+                        <th>{% if preview.sales.including_vat is not none %}R{{ preview.sales.including_vat }}{% else %}—{% endif %}</th>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </section>
+
+    <section class="preview-card">
+        <h2>Deductions and costs</h2>
+        <p class="preview-help">Deduction amounts are shown as positive magnitudes; signed amounts are used for order reconciliation.</p>
+        {% for key, label in [('agent_commission', 'Agent commission'), ('market_commission', 'Market commission'), ('other_costs', 'Other costs')] %}
+        {% set category = preview.deductions[key] %}
+        <details class="preview-category" {% if category.lines %}open{% endif %}>
+            <summary>
+                <span>{{ label }} <small>{{ category.lines|length }} line(s)</small></span>
+                <strong>
+                    {% if category.including_vat is not none %}R{{ category.including_vat }} incl. VAT{% else %}Amount unavailable{% endif %}
+                </strong>
+            </summary>
+            <div class="preview-table-scroll">
+                <table class="preview-table compact">
+                    <thead><tr><th>Item</th><th>Project</th><th>Quantity</th><th>Unit price excl.</th><th>Amount excl.</th><th>VAT</th><th>Amount incl.</th></tr></thead>
+                    <tbody>
+                        {% for line in category.lines %}
+                        <tr>
+                            <td>{{ line.description or '—' }}</td>
+                            <td>{{ line.project or '—' }}</td>
+                            <td>{{ line.quantity or '—' }}</td>
+                            <td>{% if line.unit_selling_price is not none %}R{{ line.unit_selling_price }}{% else %}—{% endif %}</td>
+                            <td>{% if line.presentation_exclusive_amount is not none %}R{{ line.presentation_exclusive_amount }}{% else %}—{% endif %}</td>
+                            <td>{% if line.presentation_vat_amount is not none %}R{{ line.presentation_vat_amount }}{% else %}—{% endif %}</td>
+                            <td>{% if line.presentation_inclusive_amount is not none %}R{{ line.presentation_inclusive_amount }}{% else %}—{% endif %}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td class="preview-empty" colspan="7">No lines in this category.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th colspan="4">Category total</th>
+                            <th>{% if category.excluding_vat is not none %}R{{ category.excluding_vat }}{% else %}—{% endif %}</th>
+                            <th>{% if category.vat is not none %}R{{ category.vat }}{% else %}—{% endif %}</th>
+                            <th>{% if category.including_vat is not none %}R{{ category.including_vat }}{% else %}—{% endif %}</th>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </details>
+        {% endfor %}
+        <div class="preview-deduction-total">
+            <span>Total deductions excl. VAT</span>
+            <strong>{% if preview.deductions.total_excluding_vat is not none %}R{{ preview.deductions.total_excluding_vat }}{% else %}Unavailable{% endif %}</strong>
+        </div>
+    </section>
+
+    {% if preview.unclassified.lines %}
+    <section class="preview-card preview-warning" role="status">
+        <h2>Unclassified lines</h2>
+        <p>These lines could not be matched to a sales transaction or configured cost category. They remain included in the Evolution order reconciliation.</p>
+        <div class="preview-table-scroll">
+            <table class="preview-table compact">
+                <thead><tr><th>Item</th><th>Project</th><th>Item ID</th><th>Quantity</th><th>Amount excl.</th><th>VAT</th><th>Amount incl.</th></tr></thead>
+                <tbody>
+                    {% for line in preview.unclassified.lines %}
+                    <tr>
+                        <td>{{ line.description or '—' }}</td><td>{{ line.project or '—' }}</td><td>{{ line.item_id or '—' }}</td>
+                        <td>{{ line.quantity or '—' }}</td>
+                        <td>{% if line.exclusive_amount is not none %}R{{ line.exclusive_amount }}{% else %}—{% endif %}</td>
+                        <td>{% if line.vat_amount is not none %}R{{ line.vat_amount }}{% else %}—{% endif %}</td>
+                        <td>{% if line.inclusive_amount is not none %}R{{ line.inclusive_amount }}{% else %}—{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="preview-card">
+        <h2>Order totals and reconciliation</h2>
+        <div class="preview-table-scroll">
+            <table class="preview-table compact totals-table">
+                <thead><tr><th>Measure</th><th>Sales lines</th><th>Deductions</th><th>All lines</th><th>Evolution header</th><th>Difference</th></tr></thead>
+                <tbody>
+                    {% for key, label in [('excluding_vat', 'Excluding VAT'), ('vat', 'VAT'), ('including_vat', 'Including VAT')] %}
+                    <tr>
+                        <th>{{ label }}</th>
+                        <td>{% if preview.sales[key] is not none %}R{{ preview.sales[key] }}{% else %}—{% endif %}</td>
+                        <td>{% if preview.deductions['total_' + key] is not none %}R{{ preview.deductions['total_' + key] }}{% else %}—{% endif %}</td>
+                        <td>{% if preview.reconciliation.line_totals[key] is not none %}R{{ preview.reconciliation.line_totals[key] }}{% else %}—{% endif %}</td>
+                        <td>{% if preview.order.totals[key] is not none %}R{{ preview.order.totals[key] }}{% else %}—{% endif %}</td>
+                        <td>{% if preview.reconciliation.header_differences[key] is not none %}R{{ preview.reconciliation.header_differences[key] }}{% else %}—{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="preview-nett">
+            <span>Nett amount (sales less deductions, excl. VAT)</span>
+            <strong>{% if preview.nett_amount is not none %}R{{ preview.nett_amount }}{% else %}Unavailable{% endif %}</strong>
+        </div>
+    </section>
+
+    <section class="preview-card preview-completion">
+        {% if status == 'completed' %}
+        <div class="completion-message success" role="status">
+            <h2>Invoice completed</h2>
+            <p>Evolution invoice number: <strong>{{ preview.completion.invoice_number or 'Not available' }}</strong></p>
+            <p>{{ preview.completion.invoiced_line_count }} of {{ preview.completion.linked_line_count }} linked sales lines are marked invoiced.</p>
+        </div>
+        {% elif status in ['partial', 'inconsistent', 'no_linked_lines'] %}
+        <div class="completion-message warning" role="alert">
+            <h2>Invoice processing unavailable</h2>
+            <p>
+                {% if status == 'partial' %}Only some linked sales lines have an invoice number. Contact support before retrying.
+                {% elif status == 'inconsistent' %}The order and linked sales lines have inconsistent invoice numbers. Contact support.
+                {% else %}No sales transactions are linked to this order.{% endif %}
+            </p>
+        </div>
+        {% else %}
+        <div class="preview-section-heading">
+            <div><h2>Process invoice</h2><p>Completing this saved order creates the invoice in Evolution and updates its linked sales lines.</p></div>
+            <button id="complete-sales-order" class="preview-button primary" type="button" data-order-number="{{ preview.order.order_number }}">Complete / Process Invoice</button>
+        </div>
+        {% endif %}
+        <p id="completion-status" class="completion-status" role="status" aria-live="polite"></p>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if preview %}
+<script src="{{ url_for('market.static', filename='Invoice/sales_order_preview.js') }}?{{ filemtime('market', 'Invoice/sales_order_preview.js') }}"></script>
+{% endif %}
+{% endblock %}

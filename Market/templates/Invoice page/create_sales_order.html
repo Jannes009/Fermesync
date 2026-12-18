@@ -1,0 +1,114 @@
+{% extends "market_base.html" %}
+
+{% block title %}Create Sales Order{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('market.static', filename='Invoice/invoice.css') }}?{{ filemtime('market', 'Invoice/invoice.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="invoice-page">
+    <div class="invoice-shell">
+        <header class="invoice-page-header">
+            <div>
+                <p class="invoice-eyebrow">Market</p>
+                <h1>Create Sales Order</h1>
+            </div>
+            <div id="workflow-status" class="workflow-status">Editing order</div>
+        </header>
+
+        <main id="order-editor">
+            <section class="invoice-card">
+                <h2>Delivery note and invoice details</h2>
+                <div class="invoice-grid invoice-grid-four">
+                    <div class="invoice-field">
+                        <label for="delivery-note-number">Delivery note</label>
+                        <input id="delivery-note-number" class="invoice-control" list="delivery-note-options" autocomplete="off" placeholder="Search delivery notes" required>
+                        <datalist id="delivery-note-options"></datalist>
+                    </div>
+                    <div class="invoice-field">
+                        <label for="invoice-date">Invoice date</label>
+                        <input id="invoice-date" class="invoice-control" type="date" required>
+                    </div>
+                    <div class="invoice-field">
+                        <label for="invoice-number">Invoice/reference number</label>
+                        <input id="invoice-number" class="invoice-control" autocomplete="off" required>
+                    </div>
+                    <div class="invoice-field">
+                        <label for="external-order-number">External order number</label>
+                        <input id="external-order-number" class="invoice-control" readonly>
+                    </div>
+                </div>
+                <div id="delivery-note-summary" class="delivery-note-summary" hidden></div>
+            </section>
+
+            <section class="invoice-card">
+                <div class="invoice-section-heading">
+                    <h2>Sales transactions</h2>
+                    <label class="invoice-select-all"><input id="select-all-lines" type="checkbox"> Select all available</label>
+                </div>
+                <div class="selection-summary" aria-live="polite">
+                    <div><span>Selected transactions</span><strong id="selected-transactions">0</strong></div>
+                    <div><span>Selected quantity</span><strong id="selected-quantity">0</strong></div>
+                    <div><span>Selected sales amount</span><strong id="selected-amount">R0.00</strong></div>
+                </div>
+                <div id="sales-lines" class="sales-lines">
+                    <div class="invoice-empty">Select a delivery note to load available transactions.</div>
+                </div>
+            </section>
+
+            <section class="invoice-card">
+                <h2>Invoice calculations</h2>
+                <div class="invoice-grid invoice-grid-four">
+                    <div class="invoice-field">
+                        <label>Sales quantity</label>
+                        <output id="sales-quantity">0</output>
+                    </div>
+                    <div class="invoice-field">
+                        <label>Sales amount</label>
+                        <output id="sales-amount">R0.00</output>
+                    </div>
+                    <div class="invoice-field">
+                        <label for="total-deductions">Total deductions incl. VAT</label>
+                        <input id="total-deductions" class="invoice-control" type="number" min="0" step="0.01" value="0.00">
+                    </div>
+                    <div class="invoice-field">
+                        <label>Nett amount</label>
+                        <output id="nett-amount">R0.00</output>
+                    </div>
+                </div>
+
+                <div class="cost-grid">
+                    <div class="cost-column">
+                        <h3>Agent commission</h3>
+                        <label>Excl. VAT<input id="agent-comm-excl" class="invoice-control" type="number" min="0" step="0.01"></label>
+                        <label>Incl. VAT<input id="agent-comm-incl" class="invoice-control" type="number" min="0" step="0.01"></label>
+                    </div>
+                    <div class="cost-column">
+                        <h3>Market commission</h3>
+                        <label>Excl. VAT<input id="market-comm-excl" class="invoice-control" type="number" min="0" step="0.01"></label>
+                        <label>Incl. VAT<input id="market-comm-incl" class="invoice-control" type="number" min="0" step="0.01"></label>
+                    </div>
+                    <div class="cost-column">
+                        <h3>Other costs</h3>
+                        <label>Excl. VAT<input id="other-costs-excl" class="invoice-control readonly-cost" type="number" min="0" step="0.01" readonly></label>
+                        <label>Incl. VAT<input id="other-costs-incl" class="invoice-control readonly-cost" type="number" min="0" step="0.01" readonly></label>
+                    </div>
+                </div>
+
+                <div class="invoice-confirmations">
+                    <label><input id="confirm-amounts" type="checkbox"> I confirm all amounts and the nett amount are correct</label>
+                </div>
+                <div class="invoice-actions">
+                    <button id="submit-order" class="invoice-button primary" type="button">Create Evolution Sales Order</button>
+                </div>
+            </section>
+        </main>
+
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('market.static', filename='Invoice/invoice.js') }}?{{ filemtime('market', 'Invoice/invoice.js') }}"></script>
+{% endblock %}

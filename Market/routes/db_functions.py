@@ -188,12 +188,6 @@ def get_stock_name(stockId, cursor):
     name = cursor.fetchone()
     return name
 
-def get_invoice_id(invoiceNumber, cursor):
-    query = "Select InvoiceIndex from [mkt].[InvoiceHeader] Where InvoiceNo = ?"
-    cursor.execute(query,(invoiceNumber,))
-    invoice_id = cursor.fetchone()
-    return int(invoice_id[0])
-
 def production_unit_name_to_production_unit_id(productionUnitName, cursor):
     query = "Select ProjectLink from [mkt].[_uvMarketProdUnit] Where ProjectName = ?"
     cursor.execute(query,(productionUnitName,))

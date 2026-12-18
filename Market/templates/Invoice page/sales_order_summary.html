@@ -33,6 +33,16 @@
             background: var(--table-row-hover) !important;
             box-shadow: 0 2px 12px 0 rgba(160, 150, 115, 0.3);
         }
+        .sales-orders-table-wrap { width: 100%; overflow-x: auto; }
+        .sales-orders-table { width: 100%; min-width: 760px; border-collapse: collapse; }
+        .sales-orders-table th, .sales-orders-table td { padding: 0.75rem 1rem; text-align: left; border-bottom: 1px solid var(--input-border); }
+        .sales-orders-table th { background: var(--table-header-bg); color: var(--table-header-text); white-space: nowrap; }
+        .sales-orders-table td:nth-child(4) { text-align: right; white-space: nowrap; }
+        .sales-orders-table .order-link { color: var(--button-bg); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+        .sales-orders-table .order-link:focus-visible { outline: 2px solid var(--button-bg); outline-offset: 3px; }
+        .sales-orders-status { min-height: 1.5rem; margin: 0 0 0.75rem; color: var(--secondary-text); }
+        .sales-orders-status.error { color: #dc2626; }
+        .sales-orders-empty { padding: 1.5rem !important; color: var(--secondary-text); text-align: center !important; }
         .badge { 
             display: inline-block; 
             padding: 0.3em 1em; 
@@ -124,46 +134,89 @@
                     <a href="/market/create_sales_order" class="custom-btn">
                         <i class="fas fa-plus"></i> Create Sales Order
                     </a>
-                    <a onclick="RefreshInvoices()" class="custom-btn">
-                        <i class="fas fa-refresh"></i> Refresh Evo Invoices
-                    </a>
-                    <div class="flex items-center">
-                        <label class="switch">
-                            <input type="checkbox" id="toggle-completed">
-                            <span class="slider"></span>
-                        </label>
-                        <span class="switch-label ml-3" id="toggle-label">Hide Completed</span>
-                    </div>
-                    
                 </div>
+            </div>
+            <p id="sales-orders-status" class="sales-orders-status" role="status" aria-live="polite">Loading Sales Orders...</p>
+            <div class="sales-orders-table-wrap">
+                <table class="sales-orders-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Sales Order</th>
+                            <th scope="col">Description</th>
+                            <th scope="col">Date</th>
+                            <th scope="col">Total incl. VAT</th>
+                            <th scope="col">Customer / Agent</th>
+                            <th scope="col">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sales-orders-body"></tbody>
+                </table>
             </div>
         </div>
     </div>
 </div>
 <script>
-    function RefreshInvoices() {
-        fetch('/market/api/refresh-invoices', { method: 'POST' })
-            .then(response => {
-                if (!response.ok) throw new Error('Failed to refresh invoices');
-                return response.json();
-            })
-            .then(data => {
-                Swal.fire({
-                title: 'Success',
-                text: 'Invoices refreshed successfully.',
-                icon: 'success',
-                timer: 1500,
-                showConfirmButton: false
+    const salesOrdersCurrency = new Intl.NumberFormat("en-ZA", {
+        style: "currency",
+        currency: "ZAR",
+    });
+
+    async function loadSalesOrders() {
+        const status = document.getElementById("sales-orders-status");
+        const body = document.getElementById("sales-orders-body");
+        status.classList.remove("error");
+        status.textContent = "Loading Sales Orders...";
+        body.textContent = "";
+        try {
+            const response = await fetch("/market/api/sales-orders");
+            const orders = await response.json();
+            if (!response.ok) throw new Error(orders.error || "Sales Orders could not be loaded.");
+            if (!Array.isArray(orders)) throw new Error("The Sales Orders response was invalid.");
+
+            if (!orders.length) {
+                const row = body.insertRow();
+                const cell = row.insertCell();
+                cell.colSpan = 6;
+                cell.className = "sales-orders-empty";
+                cell.textContent = "No open Sales Orders were found.";
+                status.textContent = "0 Sales Orders";
+                return;
+            }
+
+            orders.forEach(order => {
+                const row = body.insertRow();
+                row.className = "clickable-row";
+                const orderNumber = String(order.order_number || "");
+                const previewUrl = `/market/sales-orders/preview/${encodeURIComponent(orderNumber)}`;
+                const orderCell = row.insertCell();
+                const orderLink = document.createElement("a");
+                orderLink.className = "order-link";
+                orderLink.href = previewUrl;
+                orderLink.textContent = orderNumber || "—";
+                orderCell.appendChild(orderLink);
+
+                [order.description, order.order_date].forEach(value => {
+                    row.insertCell().textContent = value || "—";
                 });
-                loadSalesOrders(); // Reload the sales orders
-            })
-            .catch(err => {
-                swal.fire('Error', err.message || 'Failed to refresh invoices.', 'error');
+                const hasTotal = order.total_including_vat !== null && order.total_including_vat !== "";
+                const total = Number(order.total_including_vat);
+                row.insertCell().textContent = hasTotal && Number.isFinite(total)
+                    ? salesOrdersCurrency.format(total)
+                    : "—";
+                row.insertCell().textContent = order.supplier_name || "—";
+                row.insertCell().textContent = order.document_state || "—";
+                row.addEventListener("click", event => {
+                    if (!event.target.closest("a")) window.location.assign(previewUrl);
+                });
             });
+            status.textContent = `${orders.length} Sales Order${orders.length === 1 ? "" : "s"}`;
+        } catch (error) {
+            status.classList.add("error");
+            status.textContent = error.message || "Sales Orders could not be loaded.";
+        }
     }
 
-
-
+    document.addEventListener("DOMContentLoaded", loadSalesOrders);
 </script>
 {% endblock %}
  

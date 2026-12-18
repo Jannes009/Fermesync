@@ -62,12 +62,17 @@ def dashboard_invoices():
     conn = create_db_connection()
     cursor = conn.cursor()
     query = """
-        SELECT TOP 5 InvoiceDate, InvoiceNo, DelNoteNo,
-                      SUM(SalesQty) AS TotalQty,
-                      SUM(SalesAmnt) AS TotalAmount
-        FROM [mkt].[_uvMarketInvoiceLines]
-        GROUP BY InvoiceDate, InvoiceNo, DelNoteNo
-        ORDER BY InvoiceDate DESC;
+        SELECT TOP 5 S.SalesDate AS InvoiceDate,
+                      S.SalesInvNumber AS InvoiceNo,
+                      H.DelNoteNo,
+                      SUM(COALESCE(S.SalesQty, 0)) AS TotalQty,
+                      SUM(COALESCE(S.SalesAmnt, 0)) AS TotalAmount
+        FROM [mkt].SalesLines S
+        JOIN [mkt].DeliveryNoteLines L ON L.DelLineIndex = S.SalesDelLineId
+        JOIN [mkt].DeliveryNoteHeader H ON H.DelIndex = L.DelHeaderId
+        WHERE S.SalesInvNumber IS NOT NULL
+        GROUP BY S.SalesDate, S.SalesInvNumber, H.DelNoteNo
+        ORDER BY S.SalesDate DESC;
     """
     cursor.execute(query)
     rows = cursor.fetchall()
