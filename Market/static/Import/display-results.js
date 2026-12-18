@@ -1,5 +1,14 @@
 let currentSearchValue = "";
 let currentFilterType = "all"; // or default to "all" if needed
+let matchRequestInProgress = false;
+
+function showMatchToast(options) {
+    return Swal.mixin({
+        toast: true,
+        position: "top-end",
+        showConfirmButton: false
+    }).fire(options);
+}
 
 // Function to format amounts with South African Rand
 function formatCurrency(amount) {
@@ -289,6 +298,15 @@ function toggleDocketDetails(button, consignmentId) {
         });
 }
 function showConsignmentDetails(consignmentId) {
+    if (matchRequestInProgress) {
+        showMatchToast({
+            icon: "info",
+            title: "A consignment match is already being saved.",
+            timer: 3000
+        });
+        return;
+    }
+
     fetch(`/market/import/get_consignment_details?consignment_id=${consignmentId}`)
         .then(response => response.json())
         .then(data => {
@@ -438,39 +456,57 @@ function showConsignmentDetails(consignmentId) {
                     }
 
                     return selected.value;
-                }
+                },
             }).then(result => {
-                if (result.isConfirmed) {
-                    let lineId = result.value;
-                    fetch('/market/import/match_consignment', { 
-                        method: "POST",
-                        headers: {
-                            'Content-Type': 'application/json',
-                        },
-                        body: JSON.stringify({
-                            consignment_id: consignmentId,
-                            line_id: lineId
-                        })
+                if (!result.isConfirmed || matchRequestInProgress) return;
+
+                matchRequestInProgress = true;
+                showMatchToast({
+                    title: "Saving consignment match...",
+                    icon: "info",
+                    didOpen: () => Swal.showLoading()
+                });
+
+                fetch('/market/import/match_consignment', {
+                    method: "POST",
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        consignment_id: consignmentId,
+                        line_id: result.value
                     })
-                    .then(res => res.json())
-                    .then(data => {
-                        if (data.error) {
-                            Swal.fire("Error!", data.error, "error");
-                        } else {
-                            Swal.fire({
-                                title: "Matched!",
-                                text: data.message,
-                                icon: "success",
-                                timer: 1000,
-                                showConfirmButton: false
-                            });
-                            fetchImportedData();
-                        }
-                    }).catch(error => {
-                        console.error("Match error:", error);
-                        Swal.fire("Error!", "Failed to match consignment.", "error");
+                })
+                .then(async response => {
+                    const data = await response.json();
+                    if (!response.ok || data.error) {
+                        throw new Error(data.error || "Failed to match consignment.");
+                    }
+                    return data;
+                })
+                .then(data => {
+                    showMatchToast({
+                        title: "Match saved",
+                        text: data.message,
+                        icon: "success",
+                        timer: 5000,
+                        timerProgressBar: true
                     });
-                }
+                    fetchImportedData();
+                })
+                .catch(error => {
+                    console.error("Match error:", error);
+                    showMatchToast({
+                        title: "Match failed",
+                        text: error.message || "Failed to match consignment.",
+                        icon: "error",
+                        timer: 7000,
+                        timerProgressBar: true
+                    });
+                })
+                .finally(() => {
+                    matchRequestInProgress = false;
+                });
             });
         })
         .catch(error => {

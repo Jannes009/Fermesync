@@ -34,48 +34,6 @@ document.getElementById("manualImportForm").addEventListener("submit", async fun
     }
 });
 
-// document.getElementById("manualImportForm").addEventListener("submit", function (event) {
-//     event.preventDefault();
-//     let formData = new FormData(this);
-
-//     Swal.fire({
-//         title: "Importing...",
-//         html: "<b>Processing file...</b>",
-//         allowOutsideClick: false,
-//         showConfirmButton: false,
-//         didOpen: () => { Swal.showLoading(); }
-//     });
-
-//     fetch("/import/upload_excel", {  // Adjusted the route
-//         method: "POST",
-//         body: formData
-//     })
-//     .then(response => response.json())
-//     .then(data => {
-//         Swal.close();
-
-//         let result = data.results[0];
-
-//         if (result.status === "Success") {
-//             Swal.fire({
-//                 icon: "success",
-//                 title: "Import Completed!",
-//                 text: result.message
-//             }).then(() => fetchImportedData());
-//         } else {
-//             Swal.fire({
-//                 icon: "error",
-//                 title: "Import Failed",
-//                 text: result.message
-//             });
-//         }
-//     })
-//     .catch(error => {
-//         Swal.fire("Error!", "An error occurred while importing.", "error");
-//         console.error("Import error:", error);
-//     });
-// });
-
 document.getElementById("autoImportForm").addEventListener("submit", function (event) {
     event.preventDefault();
 

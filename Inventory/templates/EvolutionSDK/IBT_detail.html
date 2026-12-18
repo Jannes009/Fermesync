@@ -67,6 +67,8 @@
   .detail-actions:empty { display: none; }
   .ibt-action-link { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0.55rem 0.9rem; border: 0; border-radius: 5px; color: var(--button-text); background: var(--button-bg); font-weight: 600; text-decoration: none; cursor: pointer; }
   .ibt-action-link:hover { background: var(--button-hover); }
+  .ibt-action-link.danger { background: #b42318; color: #fff; }
+  .ibt-action-link.danger:hover { background: #912018; }
   .ibt-history-list { display: grid; gap: 0; margin: 0; padding: 0 0 0 1rem; list-style: none; border-left: 2px solid var(--input-border); }
   .ibt-history-event { position: relative; display: grid; grid-template-columns: minmax(155px, 220px) 1fr; gap: 0.75rem; padding: 0.25rem 0 1rem 1rem; }
   .ibt-history-event::before { position: absolute; top: 0.35rem; left: -1.36rem; width: 8px; height: 8px; border: 2px solid var(--container-bg); border-radius: 50%; background: var(--button-bg); content: ""; }
@@ -142,6 +144,14 @@ window.IBT_WAREHOUSES={{ current_user.warehouses|tojson }};
       { label: 'Dispatched', timestamp: ibt.dispatch_timestamp, user: ibt.dispatch_user },
       { label: 'Received', timestamp: ibt.receive_timestamp, user: ibt.receive_user },
       { label: 'Rejected', timestamp: ibt.rejection_timestamp, user: ibt.rejection_user, reason: ibt.rejection_reason },
+      {
+        label: ibt.status === 'CANCELLED' ? 'Cancelled' : 'Cancellation started',
+        timestamp: ibt.cancellation_completed_at || ibt.cancellation_started_at,
+        user: ibt.cancellation_user,
+        reason: ibt.reversal_ibt_number
+          ? `Balancing IBT: ${ibt.reversal_ibt_number}`
+          : ibt.cancellation_error,
+      },
     ].filter(event => event.timestamp).sort((left, right) => new Date(left.timestamp) - new Date(right.timestamp));
     document.getElementById('history').className = 'ibt-history-list';
     document.getElementById('history').innerHTML = historyEvents.length
@@ -165,8 +175,63 @@ window.IBT_WAREHOUSES={{ current_user.warehouses|tojson }};
       actionLink.textContent = label;
       actionsContainer.appendChild(actionLink);
     }
+    if (['APPROVED', 'ISSUED', 'RECEIVED'].includes(ibt.status) && allowed('APPROVE')) {
+      const cancelButton = document.createElement('button');
+      cancelButton.type = 'button';
+      cancelButton.className = 'ibt-action-link danger';
+      cancelButton.textContent = 'Cancel IBT';
+      cancelButton.addEventListener('click', () => cancelIbt(ibt.number));
+      actionsContainer.appendChild(cancelButton);
+    }
+    if (ibt.status === 'CANCELLING') {
+      const cancellationNote = document.createElement('p');
+      cancellationNote.className = 'muted';
+      cancellationNote.textContent = ibt.cancellation_error
+        ? `Cancellation needs review: ${ibt.cancellation_error}`
+        : 'Cancellation is in progress. Do not retry; contact support if the status does not change.';
+      actionsContainer.appendChild(cancellationNote);
+    }
     message.hidden = true;
     document.getElementById('detail').hidden = false;
+  };
+  const cancelIbt = async number => {
+    const confirmation = await Swal.fire({
+      title: 'Cancel this IBT?',
+      text: 'The current transfer will be completed if needed, then a fully issued and received balancing IBT will reverse its stock movement.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Cancel IBT',
+      confirmButtonColor: '#b42318',
+      cancelButtonText: 'Keep IBT',
+    });
+    if (!confirmation.isConfirmed) return;
+
+    Swal.fire({
+      title: 'Cancelling IBT...',
+      text: 'Completing the transfer and creating the balancing IBT. Please wait.',
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      didOpen: () => Swal.showLoading(),
+    });
+    try {
+      const response = await request(`/inventory/ibt/${encodeURIComponent(number)}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Unable to cancel IBT.');
+      }
+      await Swal.fire({
+        title: 'IBT cancelled',
+        text: `Balancing IBT ${data.balancing_ibt_number} was issued and received.`,
+        icon: 'success',
+      });
+      window.location.reload();
+    } catch (error) {
+      await Swal.fire('Cancellation failed', error.message || 'Unable to cancel IBT.', 'error');
+    }
   };
   load().catch(error => {message.textContent=error.message;});
 })();

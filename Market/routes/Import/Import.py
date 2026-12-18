@@ -2,6 +2,7 @@
 import logging
 import os
 import tempfile
+import threading
 from flask_login import current_user
 from Market.routes.Import.freshlinq import Freshlinq, process_excel as process_freshlinq_excel
 from Market.routes.Import.technofresh import Technofresh, insert_data as insert_technofresh_data
@@ -285,6 +286,25 @@ def fetch_consignment_details():
 
     return get_consignment_details(consignment_id)
 
+
+def run_match_followup_procedures():
+    conn = cursor = None
+    try:
+        conn = create_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("EXEC [mkt].[SIGUpdatePackagingCost]")
+        cursor.execute("EXEC [mkt].[SIGUpdateWeightTransport]")
+        cursor.execute("EXEC [mkt].[SIGUpdateDeliveryNoteLineTotals]")
+        conn.commit()
+        logging.info("Finished background procedures after matching a consignment.")
+    except Exception:
+        if conn:
+            conn.rollback()
+        logging.exception("Background procedures failed after matching a consignment.")
+    finally:
+        close_db_connection(conn, cursor)
+
+
 @market_bp.route("/import/match_consignment", methods=["POST"])
 def match_consignment():
     data = request.get_json()
@@ -310,14 +330,15 @@ def match_consignment():
             return jsonify({"error": "No matching line found for the given line ID."}), 404
         
         cursor.execute("EXEC mkt.SIGCreateSalesFromTrn")
-        cursor.execute("""
-            EXEC [mkt].[SIGUpdatePackagingCost]
-            EXEC [mkt].[SIGUpdateWeightTransport]
-            EXEC [mkt].[SIGUpdateDeliveryNoteLineTotals]
-        """)
         conn.commit()
 
-        return jsonify({"message": "Consignment matched successfully."}), 200
+        threading.Thread(
+            target=run_match_followup_procedures,
+        ).start()
+
+        return jsonify({
+            "message": "Match saved. Packaging, transport, and delivery note totals are updating in the background."
+        }), 200
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500

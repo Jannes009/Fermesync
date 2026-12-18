@@ -1,4 +1,12 @@
-const ibtStatusLabels = { REQUESTED: 'Request', APPROVED: 'Approved', ISSUED: 'Issued', RECEIVED: 'Received', REJECTED: 'Rejected' };
+const ibtStatusLabels = {
+    REQUESTED: 'Request',
+    APPROVED: 'Approved',
+    ISSUED: 'Issued',
+    RECEIVED: 'Received',
+    REJECTED: 'Rejected',
+    CANCELLING: 'Cancelling',
+    CANCELLED: 'Cancelled'
+};
 const ibtPermissions = window.IBT_PERMISSIONS || [];
 const ibtWarehouses = new Set((window.IBT_WAREHOUSES || []).map(value => String(value)));
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -32,7 +40,9 @@ async function loadIbtSummary() {
     }
     const filter = document.getElementById('status-filter').value;
     const showReceived = document.getElementById('show-received').checked;
-    const rows = data.ibts.filter(ibt => showReceived || ibt.status !== 'RECEIVED').filter(ibt => !filter || ibt.status === filter);
+    const rows = data.ibts
+        .filter(ibt => showReceived || !['RECEIVED', 'CANCELLED'].includes(ibt.status))
+        .filter(ibt => !filter || ibt.status === filter);
     if (!rows.length) {
         target.textContent = 'No IBTs found.';
         return;

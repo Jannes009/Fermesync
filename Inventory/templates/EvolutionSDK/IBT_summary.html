@@ -38,6 +38,8 @@
     .status-ISSUED{background:#d4edda;color:#155724}
     .status-RECEIVED{background:#cfe2ff;color:#084298}
     .status-REJECTED{background:#f8d7da;color:#842029}
+    .status-CANCELLING{background:#fff3cd;color:#856404}
+    .status-CANCELLED{background:#e2e3e5;color:#383d41}
     .ibt-action-menu{position:relative;display:inline-block}
     .ibt-action-menu-items{display:none;position:absolute;right:0;top:calc(100% + .25rem);z-index:10;min-width:9rem;padding:.25rem;background:var(--container-bg);border:1px solid var(--input-border);border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.15)}
     .ibt-action-menu.open .ibt-action-menu-items{display:grid}
@@ -51,7 +53,7 @@
 </style>
 <div class="ibt-shell">
   <div class="ibt-toolbar"><h1>Inter-Branch Transfers</h1>{% if ("IBT_REQUEST" in current_user.permissions) or "IBT_APPROVE" in current_user.permissions %}<button class="ibt-btn" id="new-ibt">New IBT</button>{% endif %}</div>
-  <div style="display:flex;gap:.75rem;margin-bottom:1rem;align-items:center;flex-wrap:wrap"><select id="status-filter" class="ibt-filter"><option value="">All statuses</option><option>REQUESTED</option><option>APPROVED</option><option>ISSUED</option><option>RECEIVED</option><option>REJECTED</option></select><label class="ibt-received-toggle" for="show-received"><input type="checkbox" id="show-received"><span class="ibt-slider" aria-hidden="true"></span><span>Show received IBTs</span></label><button class="ibt-btn secondary" id="refresh-ibt">Refresh</button></div>
+  <div style="display:flex;gap:.75rem;margin-bottom:1rem;align-items:center;flex-wrap:wrap"><select id="status-filter" class="ibt-filter"><option value="">All statuses</option><option>REQUESTED</option><option>APPROVED</option><option>ISSUED</option><option>RECEIVED</option><option>REJECTED</option><option>CANCELLING</option><option>CANCELLED</option></select><label class="ibt-received-toggle" for="show-received"><input type="checkbox" id="show-received"><span class="ibt-slider" aria-hidden="true"></span><span>Show received IBTs</span></label><button class="ibt-btn secondary" id="refresh-ibt">Refresh</button></div>
   <div id="ibt-list">Loading...</div>
 </div>
 <script>
