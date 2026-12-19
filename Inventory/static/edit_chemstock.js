@@ -152,7 +152,7 @@ document.addEventListener('DOMContentLoaded', () => {
     action.textContent = 'Adding...';
     showMessage('');
     try {
-      const response = await fetch('/market/maintanance/add-item', {
+      const response = await fetch('/market/maintenance/add-item', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

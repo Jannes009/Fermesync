@@ -1,0 +1,689 @@
+{% extends 'inventory_base.html' %}
+{% block content %}
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            background: var(--primary-bg);
+            color: var(--primary-text);
+            font-size: 0.95rem;
+            margin: 0; padding: 0;
+            min-height: 100vh;
+            font-family: Segoe UI, Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        .wrap {
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 1rem;
+        }
+
+        .card {
+            background: var(--container-bg);
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 1px 6px rgba(44,62,80,0.08);
+        }
+
+        .dashboard-panel {
+            padding: 1.5rem;
+        }
+
+        .panel-header {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .panel-header h1 {
+            margin: 0;
+            font-size: 1.6rem;
+        }
+
+        .panel-header p {
+            margin: 0;
+            color: var(--muted-text, #7b8a99);
+            font-size: 0.95rem;
+        }
+
+        .panel-header-actions {
+            margin-top: 1rem;
+        }
+
+        @media(min-width:768px){
+            .panel-header {
+                flex-direction: row;
+                justify-content: space-between;
+                align-items: center;
+            }
+
+            .panel-header-actions {
+                margin-top: 0;
+            }
+        }
+
+        .btn-primary {
+            background: var(--button-bg); color: var(--button-text);
+            border: none; padding: 12px 16px;
+            border-radius: 8px; cursor: pointer; font-size: 1rem;
+        }
+
+        .btn-ghost {
+            background: transparent;
+            color: var(--button-bg);
+            border: 1px solid var(--button-bg);
+            padding: 8px 12px;
+            border-radius: 999px;
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+
+        .hidden { display: none; }
+
+        .panel-section + .panel-section {
+            margin-top: 1.5rem;
+            padding-top: 1.5rem;
+            border-top: 1px solid var(--input-border);
+        }
+
+        .section-title-row {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 0.5rem;
+            align-items: baseline;
+            margin-bottom: 0.75rem;
+        }
+
+        .section-title-row h2 {
+            margin: 0;
+            font-size: 1.2rem;
+        }
+
+        .section-hint {
+            font-size: 0.85rem;
+            color: var(--muted-text, #7b8a99);
+        }
+
+        /***********************************
+         WIZARD FIELDS
+        ***********************************/
+        .form-row {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .form-row label { width: 140px; font-weight: 600; }
+        .form-row select, .form-row input {
+            flex: 1;
+            padding: 10px 12px;
+            border-radius: 8px;
+            border: 1px solid var(--input-border);
+            background: var(--form-bg);
+        }
+
+   .product-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  background: var(--form-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 8px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.product-select-wrapper {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.product-row-bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.product-row-bottom .qty-input {
+  width: 90px;
+  flex-shrink: 0;
+}
+
+.product-row-bottom .uom-label {
+  min-width: 50px;
+  flex-shrink: 0;
+}
+
+.product-row-bottom .issue-remove-btn {
+  flex-shrink: 0;
+}
+
+.product-row-bottom .qty-needed-label {
+    white-space: nowrap;
+}
+
+/* Mobile: stack */
+@media (max-width: 768px) {
+  .product-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .product-row-bottom {
+    flex-wrap: wrap;
+  }
+
+  .product-row-bottom .qty-input {
+    flex: 1 1 120px;
+    max-width: 160px;
+  }
+}
+
+/* Select2 stays inside its cell */
+.product-select-wrapper .select2-container {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+.select2-container--default .select2-selection--single .select2-selection__rendered {
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  max-width: 100% !important;
+  display: block !important;
+}
+
+.select2-dropdown {
+  max-width: min(560px, 95vw) !important;
+  box-sizing: border-box;
+}
+.select2-results__option {
+  white-space: normal !important;
+  word-break: break-word;
+}
+
+        .qty-input {
+            height: 40px;
+            font-size: 1rem;
+            font-weight: 600;
+            text-align: center;
+            border: 2px solid var(--input-border);
+            border-radius: 5px;
+            background: white;
+            color: black;
+            -moz-appearance: textfield;
+            appearance: textfield;
+            padding: 0 4px;
+            width: 100%;
+        }
+        
+        .qty-input::-webkit-inner-spin-button,
+        .qty-input::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        
+        .qty-input:focus {
+            outline: none;
+            border-color: var(--button-bg);
+            box-shadow: 0 0 0 2px rgba(0,123,255,0.15);
+        }
+
+        .uom-label {
+            background: #e9ecef;
+            padding: 3px 7px;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: bold;
+            color: #495057;
+            white-space: nowrap;
+            text-align: center;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .issue-remove-btn {
+            width: 36px;
+            height: 36px;
+            border: none;
+            border-radius: 5px;
+            background: #dc3545;
+            color: white;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            padding: 0;
+            transition: background 0.2s, transform 0.1s;
+        }
+
+        .issue-remove-btn:hover {
+            background: #c82333;
+            transform: translateY(-1px);
+        }
+
+        .issue-remove-btn:active {
+            transform: translateY(0);
+        }
+
+        .issue-remove-btn i {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Issue Line Container */
+        #ibt-lines {
+            margin: 15px 0;
+        }
+
+        .issue-line {
+            margin-bottom: 0;
+        }
+
+        /* Toggle checkbox styling */
+        .form-row input[type="checkbox"] {
+            cursor: pointer;
+            width: 18px;
+            height: 18px;
+            accent-color: var(--button-bg, #007bff);
+        }
+
+        .form-row label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .form-row label[style*="display:flex"] {
+            font-weight: normal;
+            width: auto;
+        }
+
+        /* Remove old styles */
+        .product-main,
+        .qty-wrapper,
+        .field-label,
+        .row-actions,
+        .icon-btn {
+            display: none;
+        }
+
+        /* Add Line Button */
+        .add-line-container {
+            display: flex;
+            justify-content: center;
+            margin: 20px 0;
+        }
+
+        .add-line-btn {
+            background: #f8f9fa;
+            color: #495057;
+            border: 2px dashed #dee2e6;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.2s ease;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+
+        .add-line-btn:hover {
+            background: #e9ecef;
+            border-color: #adb5bd;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+        }
+
+        .add-line-btn:active {
+            transform: translateY(0);
+        }
+
+        .add-line-btn i {
+            font-size: 1rem;
+        }
+
+        /* Step Buttons Container */
+        .step-actions {
+            display: flex;
+            gap: 12px;
+            margin-top: 16px;
+            padding: 12px 0;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+        }
+
+        .btn-action {
+            flex: 0 1 auto;
+            min-width: 140px;
+            padding: 12px 20px;
+            border-radius: 6px;
+            border: none;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            min-height: 44px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .btn-action:hover {
+            box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+        }
+
+        .btn-action:active {
+            transform: translateY(1px);
+        }
+
+        .btn-action.primary {
+            background: var(--button-bg);
+            color: var(--button-text);
+        }
+
+        .btn-action.primary:hover {
+            background: var(--button-hover);
+            transform: translateY(-2px);
+        }
+
+        .btn-action.secondary {
+            background: #95a5a6;
+            color: white;
+            border: 1px solid #7f8c8d;
+        }
+
+        .btn-action.secondary:hover {
+            background: #7f8c8d;
+            transform: translateY(-2px);
+        }
+
+        .btn-action.success {
+            background: var(--button-bg);
+            color: var(--button-text);
+        }
+
+        .btn-action.success:hover {
+            background: var(--button-hover);
+            transform: translateY(-2px);
+        }
+
+        /* Icons in buttons */
+        .btn-action i {
+            font-size: 1rem;
+        }
+
+        /* Responsive - stack on mobile */
+        @media (max-width: 600px) {
+            .step-actions {
+                justify-content: stretch;
+            }
+
+            .btn-action {
+                flex: 1;
+                min-width: unset;
+            }
+        }
+
+        /* Step summary buttons */
+        .step-summary-actions {
+            display: flex;
+            gap: 12px;
+            margin-top: 16px;
+            padding: 12px 0;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+        }
+
+        @media (max-width: 600px) {
+            .step-summary-actions {
+                justify-content: stretch;
+            }
+            
+            .step-summary-actions .btn-action {
+                flex: 1;
+                min-width: unset;
+            }
+        }
+
+        /* Summary section styling */
+        .summary-box {
+            background: var(--container-bg);
+            border-radius: 8px;
+            padding: 1.5rem;
+            border: 1px solid var(--input-border);
+        }
+
+        .summary-header {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            margin-bottom: 1.5rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid var(--input-border);
+        }
+
+        .summary-item {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .summary-label {
+            font-weight: 600;
+            color: var(--primary-text);
+            min-width: 120px;
+        }
+
+        .summary-value {
+            color: var(--muted-text, #7b8a99);
+            flex: 1;
+        }
+
+        .summary-products h4 {
+            margin: 0 0 1rem 0;
+            font-size: 1.1rem;
+            color: var(--primary-text);
+            font-weight: 600;
+        }
+
+        .products-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .product-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.75rem;
+            background: var(--form-bg);
+            border: 1px solid var(--input-border);
+            border-radius: 6px;
+            transition: border-color 0.2s;
+        }
+
+        .product-item:hover {
+            border-color: var(--button-bg);
+        }
+
+        .product-name {
+            font-weight: 500;
+            color: var(--primary-text);
+            flex: 1;
+        }
+
+        .product-qty {
+            font-weight: 600;
+            color: var(--button-bg);
+            background: rgba(0, 123, 255, 0.1);
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.9rem;
+        }
+
+        @media (max-width: 600px) {
+            .summary-header {
+                gap: 0.5rem;
+            }
+
+            .summary-item {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 0.25rem;
+            }
+
+            .summary-label {
+                min-width: unset;
+            }
+
+            .product-item {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 0.5rem;
+            }
+
+            .product-qty {
+                align-self: flex-end;
+            }
+        }
+    </style>
+
+<barcode-scanner-overlay id="barcodeScanner"></barcode-scanner-overlay>
+
+<div class="wrap with-fixed-taskbar">
+
+    <!-- ---------------------------------------------
+         WIZARD
+    ------------------------------------------------ -->
+    <form id="stockIssueForm" class="card wizard-card">
+        <div class="wizard-top-bar">
+            <h2>New Stock Issue</h2>
+            <div class="wizard-actions">
+                <button type="button" id="exit-wizard" class="btn-ghost">← Back to Summary</button>
+            </div>
+        </div>
+
+        <!-- STEP 1 -->
+        <section id="step-1" class="card hidden">
+            <h3>Step 1 – Issue Details</h3>
+            <div class="form-row" style="flex-direction: column; align-items: flex-start; gap: 8px;">
+                <label style="width: auto; font-weight: 600; margin-bottom: 4px;">Mode</label>
+                <div style="display: flex; gap: 20px; align-items: center;">
+                    <label style="display: flex; align-items: center; gap: 8px; font-weight: normal; width: auto; cursor: pointer;">
+                        <input type="radio" id="mode-project" name="issue-mode" value="project" checked>
+                        <span>Project-based</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 8px; font-weight: normal; width: auto; cursor: pointer;">
+                        <input type="radio" id="mode-spray" name="issue-mode" value="spray">
+                        <span>Spray Execution</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-row" id="warehouse-select-container">
+                <label>Warehouse</label>
+                <select id="warehouse-select"><option>Loading…</option></select>
+            </div>
+
+            <div class="form-row" id="project-select-container">
+                <label>Projects</label>
+                <select id="project-select" multiple><option>Select…</option></select>
+            </div>
+
+            <div class="form-row" id="issue-date-container" style="align-items:center;">
+                <label>Issue Date</label>
+                <input type="date" id="issue-date" class="input" />
+            </div>
+
+            <div class="form-row hidden" id="spray-select-container">
+                <label>Spray Instruction</label>
+                <select id="spray-select"><option>Select…</option></select>
+            </div>
+
+            <button id="step1-next" type="button" class="btn-primary">
+                Next →
+            </button>
+        </section>
+
+
+        <!-- STEP 2 -->
+        <section id="step-2" class="card hidden">
+            <h3>Step 2 – Add Products</h3>
+
+            <div id="ibt-lines"></div>
+
+            <div class="add-line-container">
+                <button type="button" id="add-line" class="add-line-btn">
+                    <i class="fas fa-plus"></i>
+                    Add Product Line
+                </button>
+            </div>
+
+            <div class="step-actions">
+                <button type="button" id="back-to-step-1" class="btn-action secondary">
+                    <i class="fas fa-arrow-left"></i>
+                    Back
+                </button>
+                <button type="button" id="step2-next" class="btn-action primary">
+                    Next
+                    <i class="fas fa-arrow-right"></i>
+                </button>
+            </div>
+        </section>
+
+
+        <!-- STEP 3 -->
+        <section id="step-3" class="card hidden">
+            <h3>Step 3 – Summary</h3>
+
+            <div id="summary-box" class="summary-box"></div>
+
+            <div class="step-summary-actions">
+                <button type="button" id="back-to-step-2" class="btn-action secondary">
+                    <i class="fas fa-arrow-left"></i>
+                    Back
+                </button>
+                <button type="button" id="create-issue" class="btn-action primary">
+                    <i class="fas fa-check"></i>
+                    Create Issue
+                </button>
+            </div>
+        </section>
+
+    </form>
+
+</div>
+<script>
+  window.FERMESYNC = {
+    userId: {{ current_user.id | tojson }},
+    permissions: {{ current_user.permissions | tojson }}
+  };
+</script>
+<script
+  src="{{ url_for('inventory.static',
+    filename='StockIssue/stock_issue_wizard.js') }}?v={{ filemtime('inventory','StockIssue/stock_issue_wizard.js') }}">
+</script>
+
+<script>
+document.getElementById("step-1").classList.remove("hidden");
+document.getElementById("exit-wizard").addEventListener("click", () => {
+    window.location.href = '/inventory/stock_issue_summary';
+});
+</script>
+{% endblock %}

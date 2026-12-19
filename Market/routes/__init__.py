@@ -9,11 +9,11 @@ market_bp = Blueprint(
 )
 
 # Import your routes here so they are registered with the blueprint
-from . import entry, view, report, dashboard, BOM
+from . import dashboard, BOM
 from .Invoices import invoices  # noqa: F401
-from .Maintanance import maintanance  # noqa: F401
+from .Maintenance import maintenance  # noqa: F401o
 from .Import import Import  # noqa: F401
-from .Bill_Of_Lading import view_entry  # noqa: F401
+from .DeliveryNote import create_delivery_note, delivery_note_summary, view_entry  # noqa: F401
 
 @market_bp.route("/dashboard")
 @login_required

@@ -16,7 +16,7 @@ def _can_view_grv_history():
 @login_required
 def grv_summary():
     return render_template(
-        "EvolutionSDK/grv_summary.html",
+        "GRV/grv_summary.html",
         can_view_history=_can_view_grv_history()
     )
 
@@ -25,7 +25,7 @@ def grv_summary():
 @login_required
 def grv_receive(po_number):
     return render_template(
-        "EvolutionSDK/grv_receive.html",
+        "GRV/grv_receive.html",
         po_number=po_number
     )
 
@@ -99,7 +99,7 @@ def grv_history_detail_page(po_number):
         abort(403)
 
     return render_template(
-        "EvolutionSDK/grv_history_detail.html",
+        "GRV/grv_history_detail.html",
         po_number=po_number
     )
 
@@ -240,7 +240,7 @@ def get_po_numbers():
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
-@inventory_bp.route("/SDK/fetch_po_lines/<po_number>")
+@inventory_bp.route("/fetch_po_lines/<po_number>")
 def fetch_po_lines(po_number):
     try:
         conn = create_db_connection()

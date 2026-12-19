@@ -28,7 +28,6 @@
                 </ul>
             </li>
             <li><a href="/market/bill_of_materials" class="taskbar-link" id="bill-of-materials-link"><i class="fas fa-list-check" aria-hidden="true"></i> Bill Of Material</a></li>
-            <li><a href="/market/delivery-note-report" class="taskbar-link" id="report-link"><i class="fas fa-chart-column" aria-hidden="true"></i> Reports</a></li>
             {% if current_user.has_feature("INVENTORY") or can_view_reports %}
             <li class="module-sidebar-divider" aria-hidden="true"></li>
             <li class="module-sidebar-heading">Switch workspace</li>
@@ -118,14 +117,6 @@
                     <div class="mobile-nav-content">
                         <span class="mobile-nav-icon">📄</span>
                         <span>Bill Of Material</span>
-                    </div>
-                </a>
-            </li>
-            <li class="mobile-nav-item">
-                <a href="/market/delivery-note-report" class="mobile-nav-link">
-                    <div class="mobile-nav-content">
-                        <span class="mobile-nav-icon">📊</span>
-                        <span>Reports</span>
                     </div>
                 </a>
             </li>

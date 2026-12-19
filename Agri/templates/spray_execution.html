@@ -746,7 +746,7 @@
       <h2 class="section-title">Stock Movements</h2>
       {% if not execution.finalised and 'STOCK_ISSUE_CREATE' in current_user.permissions %}
       <div style="margin-bottom: 1rem;">
-        <a href="/inventory/SDK/stock_issue_wizard?execution_id={{ execution.id }}&step=2&next_url={{ request.path|urlencode }}" class="btn-primary">Issue Stock</a>
+        <a href="/inventory/stock_issue_wizard?execution_id={{ execution.id }}&step=2&next_url={{ request.path|urlencode }}" class="btn-primary">Issue Stock</a>
       </div>
       {% endif %}
       {% if stock_movements %}
@@ -801,7 +801,7 @@
                     </td>
                     <td>
                       {% if detail.issue_id and ('STOCK_ISSUE_VIEW' in current_user.permissions or 'STOCK_ISSUE_CANCEL' in current_user.permissions) %}
-                        <a class="btn-view-issue" href="/inventory/SDK/stock_issue_details/{{ detail.issue_id }}">View</a>
+                        <a class="btn-view-issue" href="/inventory/stock_issue_details/{{ detail.issue_id }}">View</a>
                       {% endif %}
                       {% if detail.qty_unfinalised and not detail.issue_cancelled and 'STOCK_ISSUE_CREATE' in current_user.permissions %}
                         <button type="button" class="btn-success" onclick="startReturnWizard({{ detail.issue_id }})">Return</button>
@@ -927,7 +927,7 @@
     </div>
   </div>
 </div>
-<script src="{{ url_for('inventory.static', filename='stock_issue/stock_issue_list.js') }}?v={{ filemtime('inventory','stock_issue/stock_issue_list.js') }}"></script>
+<script src="{{ url_for('inventory.static', filename='StockIssue/stock_issue_list.js') }}?v={{ filemtime('inventory','StockIssue/stock_issue_list.js') }}"></script>
 <script>
 window.onStockIssueReturnSuccess = () => window.location.reload();
 const executionId = {{ execution.id }};

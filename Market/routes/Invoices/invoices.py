@@ -9,7 +9,6 @@ from Core.auth import create_db_connection, close_db_connection
 from Core.block_season_rules import block_season_availability_sql
 from Core.sdk_connection import EvolutionConnection
 from Instance.local_settings import UDF_SalesLinesId
-from Market.routes.db_functions import agent_code_to_agent_name, get_stock_name, del_note_number_to_del_id
 
 from Market.routes import market_bp
 import pyodbc as odbc

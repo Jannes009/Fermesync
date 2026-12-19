@@ -12,7 +12,7 @@ from Core.sdk_connection import EvolutionAgentNotFoundError, EvolutionConnection
 @inventory_bp.route("/warehouse-transfer")
 @login_required
 def warehouse_transfer_page():
-    return render_template("warehouse_transfer.html")
+    return render_template("IBT/warehouse_transfer.html")
 
 # AJAX save
 @inventory_bp.route("/warehouse-transfer/save", methods=["POST"])

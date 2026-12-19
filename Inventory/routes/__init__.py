@@ -13,14 +13,11 @@ inventory_bp = Blueprint(
 from . import GRV
 from .import purchase_order
 from . import IBT
-from .stock_count import stock_count
-from .stock_count import stock_count_summary
-from .stock_issue import stock_issue_summary
-from .stock_issue import create_stock_issue
-from . import Barcode
+from .StockCount import stock_count, stock_count_summary
+from .StockIssue import stock_issue_summary, create_stock_issue
 from . import offline
-from . import stock_adjustment
-from . import cost_adjustment
+from .Adjustments import stock_adjustment
+from .Adjustments import cost_adjustment
 from . import warehouse_transfer
 from . import qty
 from . import product_detail

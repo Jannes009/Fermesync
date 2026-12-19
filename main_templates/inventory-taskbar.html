@@ -30,7 +30,7 @@
       <li><a href="/inventory/grv" class="taskbar-link"><i class="fas fa-box-open" aria-hidden="true"></i> GRV</a></li>
       {% endif %}
       {% if ibt_view or ibt_request or ibt_approve or ibt_issue or ibt_receive %}
-      <li><a href="/inventory/SDK/IBT" class="taskbar-link"><i class="fas fa-right-left" aria-hidden="true"></i> IBT</a></li>
+      <li><a href="/inventory/IBT" class="taskbar-link"><i class="fas fa-right-left" aria-hidden="true"></i> IBT</a></li>
       {% endif %}
       {% if "WHSE_TRANSFER" in current_user.permissions %}
       <li><a href="/inventory/warehouse-transfer" class="taskbar-link"><i class="fas fa-truck-ramp-box" aria-hidden="true"></i> Warehouse Transfer</a></li>
@@ -39,7 +39,7 @@
       <li><a href="/inventory/stock-counts" class="taskbar-link"><i class="fas fa-clipboard-check" aria-hidden="true"></i> Stock Count</a></li>
       {% endif %}
       {% if "STOCK_ISSUE_CREATE" in current_user.permissions or "STOCK_ISSUE_VIEW" in current_user.permissions or "STOCK_ISSUE_CANCEL" in current_user.permissions %}
-      <li><a href="/inventory/SDK/stock_issue_summary" class="taskbar-link"><i class="fas fa-arrow-up-from-bracket" aria-hidden="true"></i> Stock Issue</a></li>
+      <li><a href="/inventory/stock_issue_summary" class="taskbar-link"><i class="fas fa-arrow-up-from-bracket" aria-hidden="true"></i> Stock Issue</a></li>
       {% endif %}
       {% if "STOCK_ADJUSTMENT" in current_user.permissions %}
       <li><a href="/inventory/adjust_stock" class="taskbar-link"><i class="fas fa-scale-balanced" aria-hidden="true"></i> Stock Adjustment</a></li>
@@ -211,7 +211,7 @@
       {% endif %}
       {% if ibt_view or ibt_request or ibt_approve or ibt_issue or ibt_receive %}
       <li class="mobile-nav-item">
-        <a href="/inventory/SDK/IBT" class="mobile-nav-link">
+        <a href="/inventory/IBT" class="mobile-nav-link">
           <div class="mobile-nav-content">
             <span class="mobile-nav-icon">🔁</span>
             <span>Inter-branch Transfer</span>
@@ -241,7 +241,7 @@
       {% endif %}
       {% if "STOCK_ISSUE_CREATE" in current_user.permissions or "STOCK_ISSUE_VIEW" in current_user.permissions or "STOCK_ISSUE_CANCEL" in current_user.permissions %}
       <li class="mobile-nav-item">
-        <a href="/inventory/SDK/stock_issue_summary" class="mobile-nav-link">
+        <a href="/inventory/stock_issue_summary" class="mobile-nav-link">
           <div class="mobile-nav-content">
             <span class="mobile-nav-icon">🛠️</span>
             <span>Stock Issue</span>

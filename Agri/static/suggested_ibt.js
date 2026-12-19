@@ -234,7 +234,7 @@ function initIbt(container = document) {
                         // Use sessionStorage to pass large prefill payloads (avoids URL length limits)
                         sessionStorage.setItem('ibt_prefill', JSON.stringify(payload));
                         const returnTo = encodeURIComponent('/inventory/qty?openSuggestedIbt=1');
-                        window.location.href = `/inventory/SDK/IBT_issue?return_to=${returnTo}`;
+                        window.location.href = `/inventory/IBT_issue?return_to=${returnTo}`;
                     } catch (e) {
                         console.error('Failed to redirect to IBT page', e);
                         alert('Failed to start IBT transfer. See console for details.');

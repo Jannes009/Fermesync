@@ -35,8 +35,8 @@ const SHELL = [
   // '/inventory/suggested-order/popup',
   // '/inventory/static/css/stock_adjustment.css',
   // '/inventory/static/stock_adjustment_ui.js',
-  //'/inventory/SDK/stock_issue_wizard',
-  //'/inventory/SDK/stock_issue_summary',
+  //'/inventory/stock_issue_wizard',
+  //'/inventory/stock_issue_summary',
 
   // spray pages
   '/agri/spray-recommendations-summary',

@@ -9,11 +9,11 @@ from System import DateTime
 from Core.sdk_connection import EvolutionConnection, EvolutionAgentNotFoundError, EvolutionConnectionError
 import Pastel.Evolution as Evo
 
-@inventory_bp.route('/SDK/IBT_issue', methods=['GET'])
+@inventory_bp.route('/IBT_issue', methods=['GET'])
 @login_required
 def IBT_issue():
     _require_requisition_access()
-    return render_template('EvolutionSDK/IBT_create.html')
+    return render_template('IBT/IBT_create.html')
 
 @inventory_bp.route("/fetch_whses_with_same_type", methods=["GET"])
 @login_required
@@ -188,18 +188,18 @@ def _create_balancing_ibt(ibt_no, from_warehouse_id, to_warehouse_id, lines):
     return balancing_number, balancing_ibt
 
 
-@inventory_bp.route('/SDK/IBT', methods=['GET'])
+@inventory_bp.route('/IBT', methods=['GET'])
 @login_required
 def ibt_summary():
     _require_ibt_visibility()
-    return render_template('EvolutionSDK/IBT_summary.html', permissions=current_user.permissions)
+    return render_template('IBT/IBT_summary.html', permissions=current_user.permissions)
 
 
-@inventory_bp.route('/SDK/IBT_detail', methods=['GET'])
+@inventory_bp.route('/IBT_detail', methods=['GET'])
 @login_required
 def ibt_detail_page():
     _require_ibt_visibility()
-    return render_template('EvolutionSDK/IBT_detail.html', permissions=current_user.permissions)
+    return render_template('IBT/IBT_detail.html', permissions=current_user.permissions)
 
 @inventory_bp.route('/ibt/list', methods=['GET'])
 @login_required
@@ -762,10 +762,10 @@ def submit_ibt():
 # -------------------------
 
 # IBT RECEIVE START
-@inventory_bp.route("/SDK/IBT_receive", methods=["GET"])
+@inventory_bp.route("/IBT_receive", methods=["GET"])
 def IBT_receive():
     _require_permission('IBT_RECEIVE')
-    return render_template('EvolutionSDK/IBT_receive.html')
+    return render_template('IBT/IBT_receive.html')
 
 @inventory_bp.route("/fetch_issued_ibts", methods=["GET"])
 def fetch_issued_ibts():

@@ -109,7 +109,6 @@ def download_freshlinq_report(username, password, report_date, status):
             page.goto(report_url)
             page.wait_for_load_state("domcontentloaded")
             yield from status("Report page loaded.")
-            print(page.locator("#export-dropdown").get_attribute("class"))
 
             # WAIT FOR REPORT TO FINISH
             yield from status("Waiting for report to finish generating...")
@@ -185,8 +184,6 @@ def process_excel(file_path, current_user):
                 delivery_note_no = packaging = variety = created_at = None
                 if idx + 1 < len(df):
                     next_row = df.iloc[idx + 1]
-                    for i in range(len(next_row)):
-                        print(f"Row {idx + 1}, Column {i}: {next_row.iloc[i]}")
                     if len(next_row) < 25:
                         return
                     
@@ -194,7 +191,6 @@ def process_excel(file_path, current_user):
                     packaging = safe_value(next_row.iloc[10])
                     variety = safe_value(next_row.iloc[19])
                     created_at = safe_value(next_row.iloc[26])
-                    print(delivery_note_no, packaging, variety, created_at)
 
                 delivery_date = weight = size = lot_status = None
                 if idx + 2 < len(df):
