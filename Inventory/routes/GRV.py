@@ -273,7 +273,6 @@ def fetch_po_lines(po_number):
         return jsonify({"success": False, "error": str(e)}), 500
 
 
-from win32com.client import Dispatch
 from flask import request, jsonify
 import clr  # pythonnet
 import sys
