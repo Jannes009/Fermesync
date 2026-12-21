@@ -1106,8 +1106,8 @@ function promptStockAdjustment(stockLink, warehouseCode, qtyNeeded = 0) {
             if (!resp.isConfirmed) return resolve(false);
 
             // Load popup HTML, inject into modal and execute module script.
-            const cssPath = '/inventory/static/css/stock_adjustment.css';
-            const modulePath = '/inventory/static/stock_adjustment_ui.js';
+            const cssPath = '/inventory/static/Adjustments/stock_adjustment.css';
+            const modulePath = '/inventory/static/Adjustments/stock_adjustment_ui.js';
             function ensureCss(href) {
                 return new Promise((resolve, reject) => {
                     if (document.querySelector(`link[href^="${href}"]`)) return resolve();

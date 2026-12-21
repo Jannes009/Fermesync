@@ -33,8 +33,8 @@ const SHELL = [
   // '/inventory/',
   // '/inventory/ibt/popup',
   // '/inventory/suggested-order/popup',
-  // '/inventory/static/css/stock_adjustment.css',
-  // '/inventory/static/stock_adjustment_ui.js',
+  // '/inventory/static/Adjustments/stock_adjustment.css',
+  // '/inventory/static/Adjustments/stock_adjustment_ui.js',
   //'/inventory/stock_issue_wizard',
   //'/inventory/stock_issue_summary',
 
