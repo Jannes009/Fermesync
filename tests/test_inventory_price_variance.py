@@ -216,5 +216,20 @@ def test_settings_and_sidebar_templates_parse():
     market_taskbar = (root / "main_templates" / "market_taskbar.html").read_text(
         encoding="utf-8"
     )
-    assert "url_for('inventory.settings')" in inventory_taskbar
+    desktop_nav = inventory_taskbar.split('<nav class="desktop-nav"', 1)[1].split(
+        "</nav>", 1
+    )[0]
+    account_menu = inventory_taskbar.split(
+        '<div class="dropdown" role="menu" aria-label="Account menu">', 1
+    )[1].split("</div>", 1)[0]
+    mobile_nav = inventory_taskbar.split(
+        '<ul class="mobile-nav-list">', 1
+    )[1].split("</ul>", 1)[0]
+    mobile_account = inventory_taskbar.split(
+        '<div class="mobile-nav-footer">', 1
+    )[1].split("</div>", 1)[0]
+    assert "url_for('inventory.settings')" not in desktop_nav
+    assert "url_for('inventory.settings')" in account_menu
+    assert "url_for('inventory.settings')" not in mobile_nav
+    assert "url_for('inventory.settings')" in mobile_account
     assert "url_for('inventory.settings')" not in market_taskbar
