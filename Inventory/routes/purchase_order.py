@@ -1,3 +1,5 @@
+import math
+
 from Inventory.routes import inventory_bp
 from flask import request, render_template, abort, jsonify
 from Core.auth import create_db_connection, close_db_connection
@@ -8,6 +10,7 @@ import Pastel.Evolution as Evo
 import System
 from System import DateTime
 from Instance.local_settings import DEFAULT_PURCHASE_ORDER_PROJECT_ID
+from .module_settings import ModuleSettingsError, check_price_variance
 
 @inventory_bp.route('/create_purchase_order')
 def create_purchase_order_page():
@@ -150,13 +153,36 @@ def create_purchase_order():
 
     def _to_float(value):
         try:
-            return float(value)
+            number = float(value)
+            return number if math.isfinite(number) else 0.0
         except (TypeError, ValueError):
             return 0.0
 
     invalid_line = next((line for line in lines if not line.get('item_id') or not line.get('unit_id') or _to_float(line.get('qty')) <= 0 or _to_float(line.get('unit_price')) <= 0), None)
     if invalid_line is not None:
         return jsonify({'success': False, 'message': 'Each line must include an item, unit, quantity > 0, and price > 0'}), 400
+
+    try:
+        violations = check_price_variance(
+            "purchase_order",
+            [
+                {
+                    "stock_id": line["item_id"],
+                    "unit_id": line["unit_id"],
+                    "unit_price": line["unit_price"],
+                    "description": line.get("item_name") or "Stock item {}".format(line["item_id"]),
+                }
+                for line in lines
+            ],
+        )
+    except ModuleSettingsError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 500
+    if violations:
+        return jsonify({
+            "success": False,
+            "message": "Purchase Order blocked by price variance limits: " + " ".join(violations),
+            "price_variance_errors": violations,
+        }), 400
 
     try:
         with EvolutionConnection():

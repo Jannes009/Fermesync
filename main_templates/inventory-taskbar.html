@@ -29,6 +29,9 @@
       {% if "GRV_CREATE" in current_user.permissions %}
       <li><a href="/inventory/grv" class="taskbar-link"><i class="fas fa-box-open" aria-hidden="true"></i> GRV</a></li>
       {% endif %}
+      {% if "PO_CREATE" in current_user.permissions or "GRV_CREATE" in current_user.permissions or "MANAGE_USERS" in current_user.permissions %}
+      <li><a href="{{ url_for('inventory.settings') }}" class="taskbar-link"><i class="fas fa-gear" aria-hidden="true"></i> Inventory Settings</a></li>
+      {% endif %}
       {% if ibt_view or ibt_request or ibt_approve or ibt_issue or ibt_receive %}
       <li><a href="/inventory/IBT" class="taskbar-link"><i class="fas fa-right-left" aria-hidden="true"></i> IBT</a></li>
       {% endif %}
@@ -128,7 +131,6 @@
     </button>
     <div class="dropdown" role="menu" aria-label="Account menu">
       <span class="account-menu-heading">Account</span>
-      <a href="{{ url_for('account.view_account') }}" role="menuitem"><i class="fas fa-user-gear" aria-hidden="true"></i> Account settings</a>
       {% if "MANAGE_USERS" in current_user.permissions %}
       <a href="{{ url_for('admin.manage_users') }}" role="menuitem"><i class="fas fa-users-gear" aria-hidden="true"></i> Manage Users</a>
       {% endif %}
@@ -205,6 +207,16 @@
           <div class="mobile-nav-content">
             <span class="mobile-nav-icon">📥</span>
             <span>GRV</span>
+          </div>
+        </a>
+      </li>
+      {% endif %}
+      {% if "PO_CREATE" in current_user.permissions or "GRV_CREATE" in current_user.permissions or "MANAGE_USERS" in current_user.permissions %}
+      <li class="mobile-nav-item">
+        <a href="{{ url_for('inventory.settings') }}" class="mobile-nav-link">
+          <div class="mobile-nav-content">
+            <span class="mobile-nav-icon">⚙️</span>
+            <span>Inventory Settings</span>
           </div>
         </a>
       </li>

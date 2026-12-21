@@ -1,0 +1,65 @@
+{% extends 'inventory_base.html' %}
+{% block content %}
+<main class="settings-page">
+  <header class="settings-header">
+    <h1>Inventory Settings</h1>
+    <p>Configure price variance limits for Purchase Orders and GRVs.</p>
+  </header>
+
+  {% if settings_error %}
+  <div class="settings-notice settings-error" role="alert">{{ settings_error }}</div>
+  {% endif %}
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+    <div class="settings-notice" role="status">{{ message }}</div>
+    {% endfor %}
+  {% endwith %}
+
+  <form method="post" action="{{ url_for('inventory.save_settings') }}">
+    {% for document, title in [('purchase_order', 'Purchase Orders'), ('grv', 'Goods Received Vouchers (GRVs)')] %}
+    <section class="settings-section" aria-labelledby="{{ document }}-settings-heading">
+      <h2 id="{{ document }}-settings-heading">{{ title }}</h2>
+      <p>Maximum permitted variance per line from average cost, converted to stocking units.</p>
+      <div class="setting-grid">
+        <div>
+          <label class="field-label" for="{{ document }}-max-above">Maximum above average (%)</label>
+          <input id="{{ document }}-max-above" name="{{ setting_keys[document]['above'] }}" type="number" min="0" step="0.01" required value="{{ settings.get(setting_keys[document]['above'], '') }}" {% if not can_manage %}readonly{% endif %}>
+        </div>
+        <div>
+          <label class="field-label" for="{{ document }}-max-below">Maximum below average (%)</label>
+          <input id="{{ document }}-max-below" name="{{ setting_keys[document]['below'] }}" type="number" min="0" step="0.01" required value="{{ settings.get(setting_keys[document]['below'], '') }}" {% if not can_manage %}readonly{% endif %}>
+        </div>
+      </div>
+    </section>
+    {% endfor %}
+
+    {% if can_manage %}
+    <div class="settings-actions">
+      <button type="submit">Save settings</button>
+    </div>
+    {% else %}
+    <p class="settings-readonly-note">Only users with Manage Users permission can change these company-wide limits.</p>
+    {% endif %}
+  </form>
+</main>
+
+<style>
+  .settings-page { max-width: 980px; margin: 0 auto; padding: 1.5rem; color: var(--primary-text); }
+  .settings-header { margin-bottom: 1.25rem; }
+  .settings-header h1 { margin: 0 0 .35rem; font-size: 1.5rem; }
+  .settings-header p { margin: 0; color: var(--secondary-text); }
+  .settings-notice { margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--input-border); border-radius: 8px; background: var(--container-bg); color: var(--secondary-text); line-height: 1.5; }
+  .settings-error { border-color: #b42318; color: #b42318; }
+  .settings-section { background: var(--container-bg); border: 1px solid var(--input-border); border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; }
+  .settings-section h2 { margin: 0 0 .3rem; font-size: 1.05rem; }
+  .settings-section > p { margin: 0 0 1rem; color: var(--secondary-text); }
+  .setting-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .field-label { display: block; margin-bottom: .4rem; font-size: .82rem; font-weight: 700; color: var(--secondary-text); text-transform: uppercase; letter-spacing: .04em; }
+  .setting-grid input { width: 100%; min-height: 40px; box-sizing: border-box; padding: .55rem .65rem; border: 1px solid var(--input-border); border-radius: 7px; background: var(--form-bg); color: var(--primary-text); }
+  .setting-grid input[readonly] { opacity: .8; }
+  .settings-actions { margin-top: 1.25rem; }
+  .settings-actions button { padding: .6rem 1rem; border: 0; border-radius: 7px; background: var(--button-bg); color: var(--button-text); cursor: pointer; font-weight: 700; }
+  .settings-readonly-note { color: var(--secondary-text); }
+  @media (max-width: 600px) { .settings-page { padding: 1rem .7rem; } }
+</style>
+{% endblock %}

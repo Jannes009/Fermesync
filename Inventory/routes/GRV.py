@@ -7,6 +7,7 @@ from Core.sdk_connection import EvolutionConnection, EvolutionAgentNotFoundError
 import Pastel.Evolution as Evo
 from datetime import datetime
 from System import DateTime
+from .module_settings import ModuleSettingsError, check_price_variance
 
 def _can_view_grv_history():
     return "GRV_HIST" in (current_user.permissions or [])
@@ -303,6 +304,8 @@ def submit_grv():
     line_ids = [line.get("lineId") for line in lines if line.get("lineId") is not None]
     if len(line_ids) != len(lines):
         return jsonify({"success": False, "error": "Every submitted line must have a line ID"}), 400
+    if len(set(map(str, line_ids))) != len(line_ids):
+        return jsonify({"success": False, "error": "Submitted line IDs must be unique"}), 400
 
     try:
         conn = create_db_connection()
@@ -310,20 +313,62 @@ def submit_grv():
         placeholders = ",".join(["?"] * len(line_ids))
         cursor.execute(
             f"""
-            SELECT iLineID, StockDesc, ISNULL(fUnitPriceExcl, 0)
-            FROM [stk]._uvPO_Outstanding
-            WHERE OrderNum = ?
-              AND iLineID IN ({placeholders})
-              AND WhseLink IN ({','.join(['?'] * len(current_user.warehouses))})
+            SELECT PO.iLineID, PO.iStockCodeID, PO.StockDesc,
+                   ISNULL(PO.fUnitPriceExcl, 0), PO.UnitCode, POUnit.idUnits
+            FROM [stk]._uvPO_Outstanding AS PO
+            OUTER APPLY (
+                SELECT TOP (1) UOM.idUnits
+                FROM cmn._uvStockUnits AS StockItem
+                JOIN cmn._uvUOM AS UOM
+                  ON UOM.iUnitCategoryID = StockItem.PurchaseUnitCatId
+                 AND UOM.cUnitCode = PO.UnitCode
+                WHERE StockItem.StockLink = PO.iStockCodeID
+                ORDER BY UOM.idUnits
+            ) AS POUnit
+            WHERE PO.OrderNum = ?
+              AND PO.iLineID IN ({placeholders})
+              AND PO.WhseLink IN ({','.join(['?'] * len(current_user.warehouses))})
             """,
             [po_number] + line_ids + list(current_user.warehouses)
         )
-        zero_cost_lines = [row[1] for row in cursor.fetchall() if float(row[2] or 0) <= 0]
+        po_line_rows = cursor.fetchall()
+        found_line_ids = {str(row[0]) for row in po_line_rows}
+        if found_line_ids != {str(line_id) for line_id in line_ids}:
+            conn.close()
+            return jsonify({"success": False, "error": "One or more submitted lines are not on this purchase order"}), 400
+        zero_cost_lines = [row[2] for row in po_line_rows if float(row[3] or 0) <= 0]
         conn.close()
         if zero_cost_lines:
             return jsonify({
                 "success": False,
                 "error": "Cannot submit a GRV containing lines with zero cost: " + ", ".join(zero_cost_lines)
+            }), 400
+        received_line_ids = {
+            str(line["lineId"])
+            for line in lines
+            if float(line.get("qty") or 0) > 0
+        }
+        try:
+            violations = check_price_variance(
+                "grv",
+                [
+                    {
+                        "stock_id": row[1],
+                        "unit_id": row[5],
+                        "unit_price": row[3],
+                        "description": row[2] or "Stock item {}".format(row[1]),
+                    }
+                    for row in po_line_rows
+                    if str(row[0]) in received_line_ids
+                ],
+            )
+        except ModuleSettingsError as ex:
+            return jsonify({"success": False, "error": str(ex)}), 500
+        if violations:
+            return jsonify({
+                "success": False,
+                "error": "GRV blocked by price variance limits: " + " ".join(violations),
+                "price_variance_errors": violations,
             }), 400
     except Exception as ex:
         if 'conn' in locals() and conn:
