@@ -6,8 +6,17 @@ from flask_login import current_user
 # Ensure DLL path exists once
 sys.path.append(r"C:\Program Files (x86)\Sage Evolution")
 
-clr.AddReference("Pastel.Evolution.Common")
-clr.AddReference("Pastel.Evolution")
+common_assembly = clr.AddReference("Pastel.Evolution.Common")
+evo_assembly = clr.AddReference("Pastel.Evolution")
+
+print("=== EVOLUTION SDK DIAGNOSTICS ===")
+
+for assembly in [common_assembly, evo_assembly]:
+    print("Assembly:", assembly.FullName)
+    print("Location:", assembly.Location)
+    print("Version:", assembly.GetName().Version)
+
+print("=================================")
 import Pastel.Evolution as Evo
 from Core.key_manager import decrypt_password
 from Instance.local_settings import ( DB_SERVER_COMMON, DB_SERVER_COMPANY, COMMON_DB, COMPANY_DB, DB_USERNAME_COMMON,

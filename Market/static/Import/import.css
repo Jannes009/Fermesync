@@ -430,3 +430,69 @@ table tbody tr:nth-child(even) td {
 .service-fields.d-none {
     display: none;
 }
+
+.import-toast-region {
+    position: fixed;
+    top: 100px;
+    right: 20px;
+    z-index: 2000;
+    display: grid;
+    gap: 0.75rem;
+    width: min(420px, calc(100vw - 32px));
+    pointer-events: none;
+}
+
+.import-toast {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.35rem 0.75rem;
+    padding: 0.9rem 1rem;
+    border-left: 4px solid var(--button-bg);
+    border-radius: 8px;
+    background: var(--container-bg);
+    color: var(--primary-text);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+    pointer-events: auto;
+}
+
+.import-toast-heading {
+    grid-column: 1;
+}
+
+.import-toast-status {
+    grid-column: 1;
+    color: var(--secondary-text);
+    overflow-wrap: anywhere;
+}
+
+.import-toast-spinner {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--input-border);
+    border-top-color: var(--button-bg);
+    border-radius: 50%;
+    animation: import-toast-spin 0.8s linear infinite;
+}
+
+.import-toast-success {
+    border-left-color: #15803d;
+}
+
+.import-toast-error {
+    border-left-color: #dc2626;
+}
+
+@keyframes import-toast-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 600px) {
+    .import-toast-region {
+        top: 84px;
+        right: 12px;
+        width: calc(100vw - 24px);
+    }
+}

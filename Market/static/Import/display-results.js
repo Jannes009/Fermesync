@@ -1,6 +1,6 @@
 let currentSearchValue = "";
 let currentFilterType = "all"; // or default to "all" if needed
-let matchRequestInProgress = false;
+const matchingConsignments = new Set();
 
 function showMatchToast(options) {
     return Swal.mixin({
@@ -31,20 +31,27 @@ function formatCurrency(amount) {
     }).format(num);
 }
 
-function fetchImportedData() {
+function fetchImportedData(filter = "matched") {
     let table = document.getElementById("resultsTable");
     let tbody = table.querySelector("tbody");
 
     tbody.innerHTML = `<tr><td colspan="10">Loading...</td></tr>`;
 
-    fetch("/market/import/get_imported_results")
+    return fetch("/market/import/get_imported_results")
         .then(response => response.json())
         .then(data => {
             importedData = data; // Store the data for filtering
-            displayTable(data);  // Show all data initially
-            updateFilterButtonCounts()
-            filterTable("matched");
-            document.getElementById("matchedBtn").classList.add("active"); // Highlight the default button
+            currentFilterType = filter;
+            document.querySelectorAll(".filter-buttons button").forEach(button => {
+                button.classList.remove("active");
+            });
+            const activeButtonId = {
+                matched: "matchedBtn",
+                linked: "linkedBtn",
+                nomatch: "noMatchBtn"
+            }[filter] || "matchedBtn";
+            document.getElementById(activeButtonId).classList.add("active");
+            filterTable(filter);
         })
         .catch(error => {
             console.error("Error fetching imported data:", error);
@@ -98,9 +105,10 @@ function displayTable(data) {
 
         // Only show the confirm button in Matched mode, show delete button in matched mode
         if (row.LINConsignmentIDExist !== 1 && row.HEADelNoteNoExist === 1) {
+            const isLinking = matchingConsignments.has(String(row.ConsignmentID));
             detailsButton += `
             <td>
-                <button class="btn btn-sm btn-primary view-details-btn" data-consignment="${row.ConsignmentID}">Confirm</button>
+                <button class="btn btn-sm btn-primary view-details-btn" data-consignment="${row.ConsignmentID}" ${isLinking ? "disabled" : ""}>${isLinking ? "Linking..." : "Confirm"}</button>
             </td>
             `;
             deleteButton += `
@@ -297,11 +305,22 @@ function toggleDocketDetails(button, consignmentId) {
             Swal.fire("Error!", "Failed to load docket details.", "error");
         });
 }
+
+function setConsignmentLinking(consignmentId, isLinking) {
+    const button = Array.from(document.querySelectorAll(".view-details-btn"))
+        .find(item => item.dataset.consignment === String(consignmentId));
+    if (!button) return;
+
+    button.disabled = isLinking;
+    button.textContent = isLinking ? "Linking..." : "Confirm";
+}
+
 function showConsignmentDetails(consignmentId) {
-    if (matchRequestInProgress) {
+    const consignmentKey = String(consignmentId);
+    if (matchingConsignments.has(consignmentKey)) {
         showMatchToast({
             icon: "info",
-            title: "A consignment match is already being saved.",
+            title: "This consignment match is already being saved.",
             timer: 3000
         });
         return;
@@ -458,11 +477,12 @@ function showConsignmentDetails(consignmentId) {
                     return selected.value;
                 },
             }).then(result => {
-                if (!result.isConfirmed || matchRequestInProgress) return;
+                if (!result.isConfirmed || matchingConsignments.has(consignmentKey)) return;
 
-                matchRequestInProgress = true;
+                matchingConsignments.add(consignmentKey);
+                setConsignmentLinking(consignmentId, true);
                 showMatchToast({
-                    title: "Saving consignment match...",
+                    title: `Saving consignment ${consignmentId} match...`,
                     icon: "info",
                     didOpen: () => Swal.showLoading()
                 });
@@ -492,7 +512,7 @@ function showConsignmentDetails(consignmentId) {
                         timer: 5000,
                         timerProgressBar: true
                     });
-                    fetchImportedData();
+                    return fetchImportedData("linked");
                 })
                 .catch(error => {
                     console.error("Match error:", error);
@@ -505,7 +525,8 @@ function showConsignmentDetails(consignmentId) {
                     });
                 })
                 .finally(() => {
-                    matchRequestInProgress = false;
+                    matchingConsignments.delete(consignmentKey);
+                    setConsignmentLinking(consignmentId, false);
                 });
             });
         })

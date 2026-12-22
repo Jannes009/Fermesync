@@ -303,7 +303,7 @@
         document.getElementById("other-costs-incl").value = (otherIncl / 100).toFixed(2);
         const otherExclCents = Math.round(otherIncl * 100 / taxMultiplier);
         document.getElementById("other-costs-excl").value = (otherExclCents / 100).toFixed(2);
-        const nettCents = amountCents - agentExclCents - marketExclCents - otherExclCents;
+        const nettCents = amountCents - totalDedIncl;
         document.getElementById("nett-amount").textContent = formatMoney(nettCents / 100);
         document.getElementById("confirm-amounts").checked = false;
     }

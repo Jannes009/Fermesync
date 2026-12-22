@@ -672,8 +672,8 @@ def submit_invoice():
                 total_deductions_incl = Decimal(str(submitted_total)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
             other_costs_incl = (total_deductions_incl - market_comm_incl - agent_comm_incl).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
-        if market_comm_incl < 0 or agent_comm_incl < 0 or other_costs_incl < 0:
-            return jsonify({'success': False, 'error': 'Commission and other-cost values cannot be negative.'}), 400
+        if market_comm_incl < 0 or agent_comm_incl < 0:
+            return jsonify({'success': False, 'error': 'Commission values cannot be negative.'}), 400
         other_costs_excl = (other_costs_incl * hundred / (hundred + tax_rate)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         nett_amount = (sales_amount - market_comm_excl - agent_comm_excl - other_costs_excl).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
@@ -728,6 +728,8 @@ def submit_invoice():
                 sales_order.Customer = Evo.Customer(int(rows[0].DeliClientId))
                 sales_order.Description = external_order_no
                 sales_order.ExternalOrderNo = external_order_no
+                sales_order.OrderDate = NetDateTime(parsed_date.year, parsed_date.month, parsed_date.day)
+                sales_order.DueDate = NetDateTime(parsed_date.year, parsed_date.month, parsed_date.day)
                 sales_order.InvoiceDate = NetDateTime(parsed_date.year, parsed_date.month, parsed_date.day)
                 sales_order.TaxMode = Evo.TaxMode.Exclusive
 

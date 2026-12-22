@@ -1,17 +1,80 @@
-let eventSource; // Local scoped
+const activeImports = new Map();
+
+function showImportToast(service, mode) {
+    let region = document.getElementById("import-toast-region");
+    if (!region) {
+        region = document.createElement("div");
+        region.id = "import-toast-region";
+        region.className = "import-toast-region";
+        region.setAttribute("aria-live", "polite");
+        region.setAttribute("aria-relevant", "additions text");
+        document.body.appendChild(region);
+    }
+
+    const toast = document.createElement("section");
+    toast.className = "import-toast";
+    toast.setAttribute("role", "status");
+
+    const heading = document.createElement("strong");
+    heading.className = "import-toast-heading";
+    heading.textContent = `${service} ${mode} import`;
+
+    const status = document.createElement("span");
+    status.className = "import-toast-status";
+    status.textContent = "Starting...";
+
+    const spinner = document.createElement("span");
+    spinner.className = "import-toast-spinner";
+    spinner.setAttribute("aria-hidden", "true");
+
+    toast.append(heading, status, spinner);
+    region.appendChild(toast);
+
+    let removalTimer;
+    return {
+        update(message) {
+            status.textContent = message;
+        },
+        finish(result, message) {
+            clearTimeout(removalTimer);
+            toast.classList.remove("import-toast-success", "import-toast-error");
+            toast.classList.add(result === "success" ? "import-toast-success" : "import-toast-error");
+            status.textContent = message;
+            spinner.remove();
+            removalTimer = setTimeout(() => toast.remove(), 8000);
+        }
+    };
+}
+
+function beginImport(service, mode) {
+    if (activeImports.has(service)) {
+        const toast = showImportToast(service, mode);
+        toast.finish("error", `A ${service} import is already running.`);
+        return null;
+    }
+
+    const operation = { toast: showImportToast(service, mode), eventSource: null };
+    activeImports.set(service, operation);
+    return operation;
+}
+
+function finishImport(service, operation, result, message) {
+    if (activeImports.get(service) !== operation) return;
+    if (operation.eventSource) operation.eventSource.close();
+    operation.toast.finish(result, message);
+    activeImports.delete(service);
+}
+
 document.getElementById("manualImportForm").addEventListener("submit", async function (event) {
     event.preventDefault();
     const button = document.getElementById("manualImportBtn");
+    const service = document.getElementById("manualService").value;
+    const operation = beginImport(service, "Manual");
+    if (!operation) return;
+    operation.toast.update("Uploading and processing file...");
+
     button.disabled = true;
     button.textContent = "Processing...";
-
-    Swal.fire({
-        title: "Processing file",
-        text: "Please wait while the import is processed.",
-        allowOutsideClick: false,
-        showConfirmButton: false,
-        didOpen: () => Swal.showLoading()
-    });
 
     try {
         const response = await fetch("/market/import/manual_import", {
@@ -19,16 +82,16 @@ document.getElementById("manualImportForm").addEventListener("submit", async fun
             body: new FormData(this)
         });
         const data = await response.json();
-        Swal.close();
         if (!response.ok || !data.success) {
             throw new Error(data.message || "Manual import failed.");
         }
-        await Swal.fire("Import completed", data.message, "success");
+        finishImport(service, operation, "success", data.message || "Import completed.");
         this.reset();
         fetchImportedData();
     } catch (error) {
-        Swal.fire("Import failed", error.message, "error");
+        finishImport(service, operation, "error", error.message || "Manual import failed.");
     } finally {
+        if (activeImports.get(service) === operation) activeImports.delete(service);
         button.disabled = false;
         button.textContent = "Process File";
     }
@@ -96,71 +159,30 @@ document.getElementById("autoImportForm").addEventListener("submit", function (e
         return;
     }
 
-    let isCancelled = false;
+    const operation = beginImport(service, "Automatic");
+    if (!operation) return;
+    operation.toast.update("Connecting...");
 
-    Swal.fire({
-        title: "Auto Import in Progress",
-        html: `<div id="swal-status">Connecting...</div>`,
-        allowOutsideClick: false,
-        showConfirmButton: false,
-        showCancelButton: true,
-        cancelButtonText: "Cancel",
-        icon: Swal.showLoading(),
-        didOpen: () => {
-            Swal.showLoading();
-        }
-    }).then((result) => {
-        if (result.dismiss === Swal.DismissReason.cancel) {
-            isCancelled = true;
-            if (eventSource) {
-                eventSource.close();
-            }
-            Swal.fire({
-                icon: "warning",
-                title: "Import Cancelled",
-                text: "The import process has been stopped."
-            });
-        }
-    });
+    const params = new URLSearchParams({ start_date: startDate, end_date: endDate, service });
+    const source = new EventSource(`/market/import/auto_import?${params}`);
+    operation.eventSource = source;
 
-    // Close any previous eventSource connection before opening a new one
-    if (eventSource) {
-        eventSource.close();
-    }
-
-    eventSource = new EventSource(
-        `/market/import/auto_import?start_date=${startDate}&end_date=${endDate}&service=${service}`
-    );
-
-    eventSource.onmessage = function (event) {
-        if (isCancelled) return; // Stop processing if cancelled
-
-        const message = event.data.replace("data: ", "");
-        document.getElementById("swal-status").innerHTML = message;
+    source.onmessage = function (event) {
+        if (activeImports.get(service) !== operation) return;
+        const message = event.data.replace(/^data:\s*/, "");
+        operation.toast.update(message);
 
         if (message.includes("SUCCESS")) {
-            Swal.fire({
-                icon: "success",
-                title: "Import Completed!",
-                text: "Import finished successfully."
-            }).then(() => {
-                eventSource.close();
-                fetchImportedData();
-            });
-        }
-
-        if (message.includes("ERROR")) {
-            Swal.fire({ icon: "error", title: "Error", text: message });
-            eventSource.close();
+            finishImport(service, operation, "success", message);
+            fetchImportedData();
+        } else if (message.includes("ERROR")) {
+            finishImport(service, operation, "error", message);
         }
     };
 
-    eventSource.onerror = function () {
-        if (!isCancelled) {
-            console.log( "Failed to connect to the server.");
-            //Swal.fire({ icon: "error", title: "Connection Lost", text: "Failed to connect to the server." });
-        }
-        eventSource.close();
+    source.onerror = function () {
+        if (activeImports.get(service) !== operation) return;
+        finishImport(service, operation, "error", "Connection lost before the import completed.");
     };
 });
 
