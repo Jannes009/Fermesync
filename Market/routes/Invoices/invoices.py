@@ -279,7 +279,7 @@ def _validate_sales_line_amounts(row):
         'discount_percent': discount_percent,
         'discount_amount': discount_amount,
         'sales_amount': sales_amount,
-        'apply_discount': not negative_quantity,
+        'apply_discount': quantity > 0,
     }
 
 
@@ -728,6 +728,8 @@ def submit_invoice():
 
         project_amounts = {}
         for row in rows:
+            if financials[int(row.SalesLineIndex)]['quantity'] == 0:
+                continue
             project_id = int(row.DelFarmId) if row.DelFarmId is not None else None
             project_amounts[project_id] = project_amounts.get(project_id, Decimal('0')) + Decimal(str(row.SalesAmnt or 0))
         try:
@@ -768,6 +770,11 @@ def submit_invoice():
             ORDER BY AutoIndex DESC
         """, (external_order_no,))
         recovered = cursor.fetchone()
+        if not recovered and not any(values['quantity'] != 0 for values in financials.values()):
+            return jsonify({
+                'success': False,
+                'error': 'At least one non-zero quantity line is required to create a new Evolution Sales Order. Zero-quantity lines can be linked when submitted with a non-zero line.',
+            }), 409
 
         with EvolutionConnection():
             if recovered:
@@ -786,7 +793,7 @@ def submit_invoice():
                     values = financials[int(row.SalesLineIndex)]
                     quantity = values['quantity']
                     if quantity == 0:
-                        raise ValueError(f'Sales line {row.SalesLineIndex} has zero quantity.')
+                        continue
                     detail = Evo.OrderDetail()
                     sales_order.Detail.Add(detail)
                     detail.InventoryItem = Evo.InventoryItem(int(row.SalesStockId))
@@ -850,6 +857,8 @@ def submit_invoice():
             if line['sales_line_id'] is not None
         }
         for sales_line_id, values in financials.items():
+            if values['quantity'] == 0:
+                continue
             saved_line = saved_sales_lines.get(sales_line_id)
             saved_amount = _money(saved_line['exclusive_amount']) if saved_line and saved_line['exclusive_amount'] is not None else None
             if saved_amount is None or saved_amount != _money(values['sales_amount']):
