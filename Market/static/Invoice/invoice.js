@@ -136,7 +136,11 @@
         const tbody = table.querySelector("tbody");
 
         (data.lines || []).forEach((line, index) => {
-            const salesLines = line.sales_lines || [];
+            const salesLines = [...(line.sales_lines || [])].sort((left, right) => {
+                const leftDate = String(left.date || "9999");
+                const rightDate = String(right.date || "9999");
+                return leftDate.localeCompare(rightDate);
+            });
             const availableChildren = salesLines.filter(child => !child.assigned);
             const allChecked = availableChildren.length > 0 && availableChildren.every(child => state.selectedLineIds.has(String(child.sales_line_id)));
             const someChecked = availableChildren.some(child => state.selectedLineIds.has(String(child.sales_line_id)));

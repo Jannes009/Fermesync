@@ -180,6 +180,10 @@ def _quantity_text(value):
     return format(Decimal(str(value)), 'f') if value is not None else None
 
 
+def _sales_date_sort_key(value):
+    return (value is None or value == '', str(value or ''))
+
+
 def _money(value):
     try:
         amount = Decimal(str(value))
@@ -285,7 +289,7 @@ def _get_saved_sales_order_preview(cursor, order_number):
                O.iStockCodeID, O.fQuantity, O.fUnitPriceExcl, O.fUnitPriceIncl,
                O.DiscountPercentage, O.iLineID, O.fQuantityLineTotIncl,
                O.fQuantityLineTotExcl, O.uiIDSOrdTxSTSalesLineId, H.DelNoteNo,
-               O.ProjectId, O.ProjectName
+               O.ProjectId, O.ProjectName, S.SalesDate
         FROM [stk]._uvSalesOrders O
         LEFT JOIN [mkt].SalesLines S
             ON S.SalesLineIndex = O.uiIDSOrdTxSTSalesLineId
@@ -364,6 +368,7 @@ def _get_saved_sales_order_preview(cursor, order_number):
             'presentation_inclusive_amount': _decimal_text(abs(inclusive)) if inclusive is not None else None,
             'item_id': item_id,
             'sales_line_id': sales_line_id,
+            'sale_date': str(getattr(row, 'SalesDate', None) or '')[:10],
             'category': category,
         }
         all_lines.append({
@@ -385,6 +390,12 @@ def _get_saved_sales_order_preview(cursor, order_number):
                 order_number, row.iLineID, item_id, sales_line_id, row.cDescription
             )
             unclassified_lines.append(line)
+
+    sales_lines.sort(key=lambda line: (
+        str(line['description']).casefold(),
+        _sales_date_sort_key(line['sale_date']),
+        line['item_id'] if line['item_id'] is not None else -1,
+    ))
 
     raw_sales_lines = [row for row in all_lines if row['category'] == 'sales']
     sales_exclusive = _sum_line_values(raw_sales_lines, 'exclusive_value')
@@ -434,6 +445,15 @@ def _get_saved_sales_order_preview(cursor, order_number):
             if all(value is not None for value in totals)
             else None
         )
+    signed_inclusive_totals = [
+        deductions[key]['signed_including_vat']
+        for key in deduction_lines
+    ]
+    deductions['total_signed_including_vat'] = (
+        _decimal_text(sum((Decimal(value) for value in signed_inclusive_totals), Decimal('0')))
+        if all(value is not None for value in signed_inclusive_totals)
+        else None
+    )
 
     raw_unclassified_lines = [row for row in all_lines if row['category'] == 'unclassified']
     unclassified_lines_totals = {
@@ -481,8 +501,10 @@ def _get_saved_sales_order_preview(cursor, order_number):
         completion_status = 'no_linked_lines'
 
     nett_amount = (
-        sales_exclusive - Decimal(deductions['total_excluding_vat'])
-        if sales_exclusive is not None and deductions['total_excluding_vat'] is not None
+        sales_exclusive + Decimal(deductions['total_signed_including_vat'])
+        if raw_sales_lines
+        and sales_exclusive is not None
+        and deductions['total_signed_including_vat'] is not None
         else None
     )
     return {
@@ -529,13 +551,14 @@ def _get_saved_sales_order_preview(cursor, order_number):
 
 def _allocate_amount_by_project(amount, project_amounts):
     amount = amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-    if amount <= 0:
+    if amount == 0:
         return []
     if not project_amounts or any(project_id is None or sales_amount <= 0 for project_id, sales_amount in project_amounts.items()):
         raise ValueError('Selected sales lines must have positive amounts and a project to allocate costs.')
 
     total_sales = sum(project_amounts.values(), Decimal('0'))
-    total_cents = int(amount * 100)
+    sign = -1 if amount < 0 else 1
+    total_cents = int(abs(amount) * 100)
     shares = []
     allocated_cents = 0
     for project_id, sales_amount in project_amounts.items():
@@ -550,10 +573,14 @@ def _allocate_amount_by_project(amount, project_amounts):
         shares[index][1] += 1
 
     return [
-        (project_id, Decimal(cents) / Decimal('100'))
+        (project_id, Decimal(cents * sign) / Decimal('100'))
         for project_id, cents, _ in sorted(shares, key=lambda share: share[0])
         if cents
     ]
+
+
+def _evolution_cost_line_values(amount):
+    return (1.0 if amount < 0 else -1.0, float(abs(amount)))
 
 
 @market_bp.route('/submit_invoice', methods=['POST'])
@@ -675,7 +702,9 @@ def submit_invoice():
         if market_comm_incl < 0 or agent_comm_incl < 0:
             return jsonify({'success': False, 'error': 'Commission values cannot be negative.'}), 400
         other_costs_excl = (other_costs_incl * hundred / (hundred + tax_rate)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-        nett_amount = (sales_amount - market_comm_excl - agent_comm_excl - other_costs_excl).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        nett_amount = (
+            sales_amount - market_comm_incl - agent_comm_incl - other_costs_incl
+        ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
         project_amounts = {}
         for row in rows:
@@ -777,10 +806,11 @@ def submit_invoice():
                         detail = Evo.OrderDetail()
                         sales_order.Detail.Add(detail)
                         detail.InventoryItem = Evo.InventoryItem(int(item_id))
-                        detail.Quantity = -1.0
+                        quantity, unit_price = _evolution_cost_line_values(value)
+                        detail.Quantity = quantity
                         detail.Warehouse = Evo.Warehouse(warehouse_id)
                         detail.Project = Evo.Project(project_id)
-                        detail.UnitSellingPrice = float(value)
+                        detail.UnitSellingPrice = unit_price
                         detail.Description = label
 
                 sales_order.Save()

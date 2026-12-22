@@ -58,7 +58,7 @@
             <table class="preview-table">
                 <thead>
                     <tr>
-                        <th>Item</th><th>Project</th><th>Quantity</th><th>Unit price excl.</th>
+                        <th>Stock item</th><th>Sale date</th><th>Project</th><th>Quantity</th><th>Unit price excl.</th>
                         <th>Discount</th><th>Discount %</th><th>VAT %</th>
                         <th>Amount excl.</th><th>VAT</th><th>Amount incl.</th>
                     </tr>
@@ -67,6 +67,7 @@
                     {% for line in preview.sales.lines %}
                     <tr>
                         <td>{{ line.description or '—' }}</td>
+                        <td>{{ line.sale_date or '—' }}</td>
                         <td>{{ line.project or '—' }}</td>
                         <td>{{ line.quantity or '—' }}</td>
                         <td>{% if line.unit_selling_price is not none %}R{{ line.unit_selling_price }}{% else %}—{% endif %}</td>
@@ -78,12 +79,12 @@
                         <td>{% if line.inclusive_amount is not none %}R{{ line.inclusive_amount }}{% else %}—{% endif %}</td>
                     </tr>
                     {% else %}
-                    <tr><td class="preview-empty" colspan="10">No sales transactions were classified for this order.</td></tr>
+                    <tr><td class="preview-empty" colspan="11">No sales transactions were classified for this order.</td></tr>
                     {% endfor %}
                 </tbody>
                 <tfoot>
                     <tr>
-                        <th colspan="7">Sales total</th>
+                        <th colspan="8">Sales total</th>
                         <th>{% if preview.sales.excluding_vat is not none %}R{{ preview.sales.excluding_vat }}{% else %}—{% endif %}</th>
                         <th>{% if preview.sales.vat is not none %}R{{ preview.sales.vat }}{% else %}—{% endif %}</th>
                         <th>{% if preview.sales.including_vat is not none %}R{{ preview.sales.including_vat }}{% else %}—{% endif %}</th>
@@ -184,7 +185,7 @@
             </table>
         </div>
         <div class="preview-nett">
-            <span>Nett amount (sales less deductions, excl. VAT)</span>
+            <span>Nett amount (sales less deductions incl. VAT)</span>
             <strong>{% if preview.nett_amount is not none %}R{{ preview.nett_amount }}{% else %}Unavailable{% endif %}</strong>
         </div>
     </section>
