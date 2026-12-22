@@ -231,14 +231,21 @@ def _validate_sales_line_amounts(row):
     sales_amount = decimal_field('SalesAmnt')
     discount_percent = decimal_field('DiscountPercent', Decimal('0'))
     discount_amount = decimal_field('DiscountAmnt', Decimal('0'))
+    negative_quantity = quantity < 0
     if discount_percent.is_zero():
         discount_percent = Decimal('0')
     elif discount_percent < 0:
-        raise ValueError(f'Sales line {line_id} has a negative source discount percentage.')
+        if negative_quantity:
+            discount_percent = abs(discount_percent)
+        else:
+            raise ValueError(f'Sales line {line_id} has a negative source discount percentage.')
     if discount_amount.is_zero():
         discount_amount = Decimal('0')
     elif discount_amount < 0:
-        raise ValueError(f'Sales line {line_id} has a negative source discount amount.')
+        if negative_quantity:
+            discount_amount = abs(discount_amount)
+        else:
+            raise ValueError(f'Sales line {line_id} has a negative source discount amount.')
     if discount_percent > Decimal('100'):
         raise ValueError(f'Sales line {line_id} has a discount percentage greater than 100.')
 
@@ -247,11 +254,23 @@ def _validate_sales_line_amounts(row):
     if _money(unit_price * quantity) != _money(gross_amount):
         raise ValueError(f'Sales line {line_id} gross amount does not match unit price times quantity.')
 
-    expected_discount = _money(gross_amount * discount_percent / Decimal('100'))
+    discount_base = abs(gross_amount) if negative_quantity else gross_amount
+    expected_discount = _money(discount_base * discount_percent / Decimal('100'))
     if expected_discount != _money(discount_amount):
         raise ValueError(f'Sales line {line_id} discount amount does not match its discount percentage.')
-    if _money(gross_amount - discount_amount) != _money(sales_amount):
+    if negative_quantity and (gross_amount > 0 or sales_amount > 0):
+        raise ValueError(f'Sales line {line_id} has inconsistent negative-quantity amounts.')
+    expected_sales_amount = (
+        gross_amount + discount_amount
+        if negative_quantity
+        else gross_amount - discount_amount
+    )
+    if _money(expected_sales_amount) != _money(sales_amount):
         raise ValueError(f'Sales line {line_id} discounted amount does not match SalesAmnt.')
+    if negative_quantity:
+        unit_price = sales_amount / quantity
+        if unit_price < 0:
+            raise ValueError(f'Sales line {line_id} has an invalid net unit price for a negative quantity.')
 
     return {
         'quantity': quantity,
@@ -260,6 +279,7 @@ def _validate_sales_line_amounts(row):
         'discount_percent': discount_percent,
         'discount_amount': discount_amount,
         'sales_amount': sales_amount,
+        'apply_discount': not negative_quantity,
     }
 
 
@@ -775,25 +795,26 @@ def submit_invoice():
                     if row.DelFarmId is not None:
                         detail.Project = Evo.Project(int(row.DelFarmId))
                     detail.UnitSellingPrice = float(values['unit_price'])
-                    try:
-                        evolution_discount = _evolution_discount_amount(
-                            values['discount_amount'],
-                            row.SalesLineIndex,
-                        )
-                    except ValueError as exc:
-                        return jsonify({'success': False, 'error': str(exc)}), 400
-                    try:
-                        detail.Discount = evolution_discount
-                    except Exception as exc:
-                        logger.exception(
-                            'Evolution rejected discount for SalesLineIndex %s: %s',
-                            row.SalesLineIndex,
-                            evolution_discount,
-                        )
-                        raise RuntimeError(
-                            f'Evolution rejected the discount for Sales line {row.SalesLineIndex}. '
-                            'Confirm the source discount amount before retrying.'
-                        ) from exc
+                    if values['apply_discount']:
+                        try:
+                            evolution_discount = _evolution_discount_amount(
+                                values['discount_amount'],
+                                row.SalesLineIndex,
+                            )
+                        except ValueError as exc:
+                            return jsonify({'success': False, 'error': str(exc)}), 400
+                        try:
+                            detail.Discount = evolution_discount
+                        except Exception as exc:
+                            logger.exception(
+                                'Evolution rejected discount for SalesLineIndex %s: %s',
+                                row.SalesLineIndex,
+                                evolution_discount,
+                            )
+                            raise RuntimeError(
+                                f'Evolution rejected the discount for Sales line {row.SalesLineIndex}. '
+                                'Confirm the source discount amount before retrying.'
+                            ) from exc
                     detail.SetUserField(UDF_SalesLinesId, System.Int32(int(row.SalesLineIndex)))
 
                 cost_lines = [
