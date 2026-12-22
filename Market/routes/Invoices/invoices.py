@@ -798,6 +798,7 @@ def submit_invoice():
                     sales_order.Detail.Add(detail)
                     detail.InventoryItem = Evo.InventoryItem(int(row.SalesStockId))
                     detail.Quantity = float(quantity)
+                    detail.ToProcess = float(quantity)
                     detail.Warehouse = Evo.Warehouse(warehouse_id)
                     if row.DelFarmId is not None:
                         detail.Project = Evo.Project(int(row.DelFarmId))
@@ -836,6 +837,7 @@ def submit_invoice():
                         detail.InventoryItem = Evo.InventoryItem(int(item_id))
                         quantity, unit_price = _evolution_cost_line_values(value)
                         detail.Quantity = quantity
+                        detail.ToProcess = quantity
                         detail.Warehouse = Evo.Warehouse(warehouse_id)
                         detail.Project = Evo.Project(project_id)
                         detail.UnitSellingPrice = unit_price
